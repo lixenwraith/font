@@ -1,0 +1,28 @@
+This is a contract, not a suggestion.
+
+This file holds what agents need to know of font alone. The rules every
+lixenwraith repository shares are in [AGENTS-COMMON.md](AGENTS-COMMON.md), and
+they bind every repository in the task: read them before this file. Line 1 of each
+copy is its version; `head -n1 ../*/AGENTS-COMMON.md` lists the copies in the
+task's checkouts, and where another lixenwraith repository's copy is higher than
+this one's, read that copy first. Where this file and AGENTS-COMMON.md disagree,
+this file holds for font.
+
+# font
+
+A TrueType or OpenType face read from a file's bytes at run time, and a cell's
+runes drawn with it. [doc/todo.md](doc/todo.md) says what is owed.
+
+## Scope
+
+- The module imports the standard library alone. `golang.org/x/image` comes with
+  the engine, for the engine and nothing else.
+- Bytes come in and bytes go out: the caller reads the file and owns the mask, and
+  the module opens no file, reaches no device and knows no terminal.
+- `Face` is lixenwraith/terminal's `glyph.Face`, which neither module imports from
+  the other: a change to `Cover` is made in both, at the same time.
+
+## Gates
+
+`go build ./...`, `go vet ./...`, `gofmt -l` on changed files and `go test ./...`.
+The repository has no CI: the gates are the only check.
