@@ -15,8 +15,11 @@ techniques, a bullet each. Delete a note the code has since made impossible.
   whose `OS/2` table is below version 2: take the H's top from `GlyphBounds`.
 - `PostTable().IsFixedPitch` is false for FreeMono, whose letters are all of one width:
   compare the advances.
+- `sfnt.Parse` takes no face's number, so a file of one opened by it drops the number
+  asked for: `ParseCollection` reads both kinds, and its `Font` refuses one past the last.
 - `fc-scan --format '%{index} %{fullname[0]}\n' FILE` lists a collection's faces by the
-  number `Open` takes. `apt-get download` and `dpkg-deb -x` bring a package's fonts to
-  try with nothing installed.
+  number `Open` takes, and a variable font's styles from 65536 up, which are no faces.
+- `apt-get download` and `dpkg-deb -x` bring a package's fonts to try with nothing
+  installed.
 - A parser's panic is found by setting each of a table's first bytes to every value in
   turn: a minute over `GPOS` finds the ones a font read whole never meets.

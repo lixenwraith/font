@@ -14,7 +14,13 @@ Priorities: P1 is wanted next, P2 is convenient follow-up, P3 is an idea.
 `font/sfnt` reading the file and its `vector` filling the outlines. It requires
 `golang.org/x/text` and `golang.org/x/sys`, which `go.mod` then names too. `Has`,
 whether a face draws a rune, and `Metrics`, the cell it asks for at a height, come with
-it where something calls them.
+it where something calls them. So does what finds a face by its family's name, for
+alterm's `fallback_fonts` to take one in a path's place: a name survives the update of a
+font that renumbers its file's faces.
+
+A number the file has no face for is refused, never taken as the first, and the error
+says it and how many there are: x/image's own, `sfnt: not found`, reads as if the file
+were missing.
 
 `Cover` is to allocate nothing: terminal's `glyph` asks a face at each draw of a cell,
 until it keeps what the face covered, once a rune, a size and a style and within a bound.
@@ -34,6 +40,8 @@ Found of its v0.49.0 over the fonts of a Linux desktop:
   (`GPOS`) of Noto Sans Hebrew. `Open` recovers, and says the file is broken.
 - A file made to harm is not held off, as x/image says of itself: 828 bytes of glyphs
   made of glyphs take over a second and 370 MB to draw one.
+- A variable font is drawn in its default style alone, and one whose outlines are `CFF2`
+  is refused: x/image reads neither that table nor the styles'.
 - A glyph in colors may have no outline to draw. Each picture of Noto Color Emoji (`CBDT`)
   is an error. One that a `COLR`, `sbix` or `SVG` table draws, of which x/image reads
   none, is no error: it loads as the outline its font has in one color, as Bungee Spice's
