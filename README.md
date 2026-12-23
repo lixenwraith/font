@@ -31,8 +31,9 @@ drawn := face.Cover(mask, []rune{'字'}, 24, 24, 19)
 
 - `Open` takes the bytes of a `.ttf` or an `.otf`, whose one face is 0, or of a
   collection, `.ttc` or `.otc`: Noto Sans CJK is one of ten faces, which draw a
-  character as each region writes it. The face reads its glyphs from the bytes as they
-  are asked for, so they may be a mapped file's and are left as they are.
+  character as each region writes it. A number the file has no face for is refused, never
+  taken as the first. The face reads its glyphs from the bytes as they are asked for, so
+  they may be a mapped file's and are left as they are.
 - `Cover` lays out all the runes of one cell together, a base and its marks. Each byte
   is a pixel's share, 255 for all of it, rows top first. Letters stand on the line under
   the first `baseline` rows, here 19, so a face lines up with another beside it, and

@@ -9,9 +9,10 @@ import "errors"
 type Face struct{}
 
 // Open reads a face from the bytes of a font file: face index of a collection (.ttc,
-// .otc), counted from 0, or 0 of a file of one. It refuses a file it can draw nothing
-// of, a broken one or one whose glyphs are all pictures in colors. The face reads its
-// glyphs from file, so the caller leaves it as it is.
+// .otc), counted from 0, or 0 of a file of one. It refuses an index the file has no face
+// for, naming it and how many there are, and a file it can draw nothing of, a broken one
+// or one whose glyphs are all pictures in colors. The face reads its glyphs from file, so
+// the caller leaves it as it is.
 func Open(file []byte, index int) (*Face, error) {
 	return nil, errors.New("font: the engine is not built yet")
 }
