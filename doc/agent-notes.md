@@ -14,14 +14,21 @@ techniques, a bullet each. Delete a note the code has since made impossible.
   it under `ulimit -v`, and a few levels deep.
 - `reader.run` is in step with its charstrings where each return is a look at the byte after the
   call, to the caller's end. Checked so over 6.8 million glyphs: do it again for a new version.
-- It has neither `OS/2`, `post` nor `name` of the file's: read those from the bytes. Every DejaVu's
-  `OS/2` is below version 2, with no cap height: take the H's top from its outline.
+- It has neither `OS/2`, `post` nor `name` of the file's: read those from the bytes, as `names.go`
+  does. Every DejaVu's `OS/2` is below version 2, with no cap height: take the H's top from its
+  outline.
+- It links x/text's `encoding/charmap` whole, called or not: 86 KiB of the 390 that alterm grows
+  by, stripped, where `unicode/norm` is 102.
 - `post` says that FreeMono's letters are not of one width, and they are: compare the advances.
 
 ## Trying fonts
 
 - `fc-scan --format '%{index} %{fullname[0]}\n' FILE` lists a collection's faces by the
   number `Open` takes, and a variable font's styles from 65536 up, which are no faces.
+- With `%{family}`, `%{style}` and `%{slant}` it is what `Names` is to agree with, as it does over
+  6,636 faces, but for control characters, which `Names` leaves out, and for names in a Mac encoding
+  other than Roman, which `fc-scan` reads as Unicode's. The slant of 25, B612 Mono's among them, is
+  not in `OS/2`, and is known by the style's name.
 - `apt-get download` and `dpkg-deb -x` bring a package's fonts to try with nothing
   installed. All 534 `fonts-` packages of Ubuntu 24.04 are 4.6 GB, and a test that opens every
   face of them takes four seconds, one that loads every glyph two minutes.

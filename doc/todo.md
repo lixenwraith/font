@@ -5,6 +5,16 @@ an item when it lands; this file is not a changelog.
 
 Priorities: P1 is wanted next, P2 is convenient follow-up, P3 is an idea.
 
+## A wide rune's strokes are dimmer than the letters beside it
+
+- Priority: P2
+- Affected files: `font.go`
+
+An ideograph of Noto Sans CJK Regular is gray next to Hack's white in alterm's window, at text
+sizes 12, 16 and 24: its strokes are thin and unhinted, and cover part of a pixel. Closes with
+a curve over the coverage, or with strokes thickened at small sizes, held by a measure to the
+ink of the baked face beside it.
+
 ## A CFF glyph drawn with flex is refused
 
 - Priority: P3

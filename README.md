@@ -9,9 +9,9 @@ wide rune first of all.
 
 ## Status
 
-Both calls draw, by `golang.org/x/image`: its `font/sfnt` reads the file, and its `vector`
-fills the outlines, with no hinting. Of the 6,641 faces in Ubuntu 24.04's font packages
-6,624 open, and the rest are bitmaps or pictures in colors alone, or broken.
+It draws by `golang.org/x/image`, whose `font/sfnt` reads the file and whose `vector` fills
+the outlines, with no hinting. Of the 6,641 faces in Ubuntu 24.04's font packages 6,624
+open, and the rest are bitmaps or pictures in colors alone, or broken.
 [Fonts tried](#fonts-tried) has what each kind draws, and [doc/todo.md](doc/todo.md) what
 none does.
 
@@ -22,12 +22,13 @@ go get github.com/lixenwraith/font
 ```
 
 Go 1.27.4 or newer. It brings `golang.org/x/image`, the engine, and `golang.org/x/text`, by
-which a letter and its mark are known for one rune. A program is 450 KiB larger for it,
+which a letter and its mark are known for one rune. A program is 460 KiB larger for it,
 stripped.
 
 ## Use
 
 ```go
+names, err := font.Names(file)  // what each face is called, by the number Open takes
 face, err := font.Open(file, 2) // face 2 of a collection's bytes, counted from 0
 mask := make([]byte, 24*24)     // a wide rune's cell, two columns of 12 by 24 pixels
 drawn := face.Cover(mask, []rune{'字'}, 24, 24, 19)
@@ -39,12 +40,19 @@ drawn := face.Cover(mask, []rune{'字'}, 24, 24, 19)
   taken as the first. The face reads its glyphs from the bytes as they are asked for, so
   they are left as they are, and best a mapped file's: Noto Sans CJK's 19 MB are open in 1 ms
   so, and in 8 read whole.
+- `Names` says what a file calls each of its faces: its families, its style, its weight and
+  whether it is italic. To find a face by its name look for that in each `Family`, whose first
+  is in English the one all weights share, "JetBrains Mono" for its Light too; the one that a
+  weight has to itself is behind it, and so are those in other languages. No face is opened, so
+  one that `Open` refuses is named as well.
 - `Cover` lays out all the runes of one cell together, a base and its marks. Each byte
   is a pixel's share, 255 for all of it, rows top first. Letters stand on the line under
   the first `baseline` rows, here 19, so a face lines up with another beside it, and
   what would pass the cell is drawn smaller. It is false, and the mask as it was, where
   the face does not draw them all. Any goroutine may call it, several at once, and one
   waits for another's glyph.
+- `Has` says whether `Cover` draws a rune by itself, which is so in every cell or in none. An
+  empty glyph is none, and so is the speck that some fonts have for a rune they do not draw.
 - An em is `baseline/0.88` pixels, at which an ideograph's square ends at the cell's top: 21.6
   here. A glyph wider than the cell by its advance is drawn at the size that fits, so a
   face of one width is as large in a column as the font it stands beside.
@@ -70,23 +78,32 @@ cells.Fallback = []glyph.Face{face} // before a window is opened with it
 ## What a call takes
 
 The median of 24 rotated rounds on one core of 2.1 GHz, beside x/image's own load and fill
-of the same glyphs, three thousand ideographs in turn. `Cover` allocates nothing.
+of the same glyphs, three thousand ideographs in turn. `Cover` and `Has` allocate nothing.
 
 ```
                               CFF, Noto Sans CJK    TrueType, Droid Sans Fallback
-Cover, a cell of 16 by 16     7.9 µs, alone 7.0     5.7 µs, alone 4.9
-Cover, a cell of 24 by 24     8.8 µs, alone 7.8     6.2 µs, alone 5.6
-Open                          0.55 ms               0.21 ms
+Cover, a cell of 16 by 16     8.0 µs, alone 7.0     5.5 µs, alone 4.9
+Cover, a cell of 24 by 24     8.9 µs, alone 8.0     6.3 µs, alone 5.5
+Has, a rune it draws          4.6 µs                3.0 µs
+Has, a rune it lacks          32 ns                 28 ns
+Open                          0.48 ms               0.20 ms
+Names                         27 µs, of ten faces   2.6 µs, of one
 kept beside the bytes         634 KB                212 KB
 ```
 
+The 385 fonts of a desktop, 269 MB, are mapped and named in 9 ms: `Names` looks at two pages or
+so of each, which is all the disk need read of a file not yet in memory.
+
 A font file may be made to harm: in x/image alone 832 bytes of glyphs made of glyphs take
-all the memory there is. Whatever the bytes, `Open` gives a face or an error, `Cover`
-returns, neither panics, and neither reads or writes past what it was handed. A mapped file
-cut short under a face is a glyph refused.
+all the memory there is. Whatever the bytes every call returns: `Open` and `Names` with an
+answer or an error, `Cover` and `Has` with false where the file is at fault. None panics, and
+none reads or writes past what it was handed. A mapped file cut short under a face is a glyph
+refused.
 
 - `Open` reads no more of a file than its length and a megabyte, and allocates no more than
   8 MB and eight times the length. The worst file made for it took 6 ms and 10 ns a byte.
+- `Names` allocates no more than 4 MB and four times the length, and refuses what has more of
+  names or of faces. The worst file made for it took 3 ms and 3 ns a byte.
 - `Cover` has x/image make no more than 32,768 points and curves for a cell. The dearest
   glyph of the 18 million in those packages counts 22,689. The worst made for it took 7 ms
   in a cell of 24 by 24, 12 the first time, and 5 MB, and a cell of `n` pixels `5n` bytes more.
