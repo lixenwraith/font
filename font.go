@@ -63,10 +63,15 @@ func Open(file []byte, index int) (face *Face, err error) {
 		return nil, errors.New("font: " + why)
 	}
 	f.unit = fixed.Int26_6(f.font.UnitsPerEm())
-	for c := '!'; c <= unicode.MaxRune; c++ {
+	r.dicts = r.cff && cid(r.tables[0].bytes)
+	r.left = most
+	for c := '!'; c <= unicode.MaxRune && r.left >= 0; c++ {
 		if _, ok := f.lay([]rune{c}); ok && len(f.outline) > 0 {
 			return f, nil
 		}
+	}
+	if r.left < 0 && !r.colors { // a font may start with a thousand runes it has nothing for
+		return f, nil
 	}
 	return nil, r.nothing()
 }
@@ -87,6 +92,7 @@ func (f *Face) Cover(mask []byte, runes []rune, width, height, baseline int) (dr
 			drawn = false
 		}
 	}()
+	f.file.left = most
 	advance, ok := f.lay(runes)
 	if !ok || !f.fill(width, height, baseline, advance) {
 		return false
@@ -114,7 +120,7 @@ func (f *Face) lay(runes []rune) (advance fixed.Int26_6, ok bool) {
 		if g.advance, err = f.font.GlyphAdvance(&f.buf, index, f.unit, 0); err != nil {
 			return 0, false
 		}
-		segments, err := f.font.LoadGlyph(&f.buf, index, f.unit, nil)
+		segments, err := f.load(index)
 		if err != nil || len(segments) == 0 && !blank(r) {
 			return 0, false // a picture in colors, or a rune the font has no glyph for but says it has
 		}
@@ -143,6 +149,23 @@ func (f *Face) lay(runes []rune) (advance fixed.Int26_6, ok bool) {
 		}
 	}
 	return advance, len(runes) > 0
+}
+
+// load is a glyph's outline. A CFF font draws one by a program, whose subroutines may call
+// each other ten deep and as often as they like, and sfnt counts neither its segments nor
+// its time. It makes at most one of each byte sfnt looks at, and where that comes to too many,
+// as of a program of a thousand calls, those it does make are counted.
+func (f *Face) load(index sfnt.GlyphIndex) (sfnt.Segments, error) {
+	left := f.file.left
+	f.file.charstring = charstring{loading: true, glyph: int(index)}
+	segments, err := f.font.LoadGlyph(&f.buf, index, f.unit, nil)
+	if err == errMost && f.file.cff {
+		f.file.left = left
+		f.file.charstring = charstring{loading: true, glyph: int(index), exact: true}
+		segments, err = f.font.LoadGlyph(&f.buf, index, f.unit, nil)
+	}
+	f.file.loading = false
+	return segments, err
 }
 
 // joined is runes less those that show nothing, and those that Unicode has one rune for as

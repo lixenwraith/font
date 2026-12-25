@@ -62,6 +62,18 @@ cells := atlas.HackFamily()
 cells.Fallback = []glyph.Face{face} // before a window is opened with it
 ```
 
+## A file made to harm
+
+A font file may be made to harm: in x/image alone 832 bytes of glyphs made of glyphs take
+all the memory there is. Whatever the bytes, `Open` gives a face or an error, `Cover`
+returns, neither panics, and neither reads or writes past what it was handed.
+
+- `Open` reads no more of a file than its length and a megabyte, and allocates no more than
+  8 MB and eight times the length. The worst file made for it took 6 ms and 10 ns a byte.
+- `Cover` has x/image make no more than 32,768 points and curves for a cell. The dearest
+  glyph of the 18 million in those packages counts 22,689. The worst made for it took 7 ms
+  in a cell of 24 by 24, 12 the first time, and 5 MB, and a cell of `n` pixels `5n` bytes more.
+
 ## License
 
 See `LICENSE`.

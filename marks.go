@@ -19,8 +19,14 @@ const (
 func (f *Face) attach(kind int, mark, under sfnt.GlyphIndex) (x, y fixed.Int26_6, ok bool) {
 	lookups := after(f.file.marks, u16(f.file.marks, 8))
 	for i := range u16(lookups, 0) {
+		if f.file.left--; f.file.left < 0 {
+			break
+		}
 		lookup := after(lookups, u16(lookups, 2+2*i))
 		for j := range u16(lookup, 4) {
+			if f.file.left--; f.file.left < 0 {
+				break
+			}
 			t, is := after(lookup, u16(lookup, 6+2*j)), u16(lookup, 0)
 			if is == extension {
 				t, is = after(t, u32(t, 4)), u16(t, 2)

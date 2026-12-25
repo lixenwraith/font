@@ -9,11 +9,13 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"runtime/metrics"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"golang.org/x/image/font/gofont/gobold"
 	"golang.org/x/image/font/gofont/gobolditalic"
@@ -525,6 +527,130 @@ func TestFontsOfTheSystem(t *testing.T) {
 			}
 		})
 	}
+}
+
+// allocated is the bytes the program has had of the heap
+func allocated() uint64 {
+	all := []metrics.Sample{{Name: "/gc/heap/allocs:bytes"}}
+	metrics.Read(all)
+	return all[0].Value.Uint64()
+}
+
+// bounded opens any bytes as a font's and draws with it, and holds both calls to what they may do
+func bounded(t testing.TB, file []byte, index int, runes []rune, c cell) (face *Face, drawn bool) {
+	t.Helper()
+	from, start := allocated(), time.Now()
+	face, err := Open(file, index)
+	if (face == nil) != (err != nil) {
+		t.Fatalf("Open gives %v and %v", face, err)
+	}
+	if got := allocated() - from; got > 8<<20+uint64(8*len(file)) {
+		t.Errorf("Open allocates %d bytes over a file of %d", got, len(file))
+	}
+	if face == nil {
+		return nil, false
+	}
+	mask := bytes.Repeat([]byte{0xaa}, c.width*c.height+8)
+	from = allocated()
+	drawn = face.Cover(mask, runes, c.width, c.height, c.baseline)
+	if got := allocated() - from; got > 8<<20 {
+		t.Errorf("Cover allocates %d bytes", got)
+	}
+	if drawn {
+		mask = mask[c.width*c.height:]
+	}
+	if len(bytes.Trim(mask, "\xaa")) > 0 {
+		t.Errorf("the mask is written past the cell, or of a cell not drawn: %v", drawn)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("a file of %d bytes takes %v", len(file), took)
+	}
+	return face, drawn
+}
+
+// Few bytes may ask for any number of points: here glyphs of nine glyphs each, seven deep, the last
+// of 512 points in four bytes, with which sfnt alone takes all the memory there is; and programs
+// whose subroutines call the next forty times each, nine deep
+func TestAFileMadeToHarmIsStopped(t *testing.T) {
+	outlines, advances := [][]byte{nil, block(0, 0, 900, 900)}, slices.Repeat([]int{1000}, 10)
+	for depth := range 7 {
+		nine := slices.Concat(words(-1, 0, 0, 0, 0), bytes.Repeat(words(0x22, 3+depth, 0), 9))
+		copy(nine[len(nine)-6:], words(2)) // the last says that none follows
+		outlines = append(outlines, nine)
+	}
+	outlines = append(outlines, append(words(1, 0, 0, 0, 0, 511, 0), 0x39, 255, 0x39, 255))
+	files := map[string][]byte{"glyphs of glyphs": join(outlined("AB", advances, outlines...), 0)}
+	for name, c := range map[string]struct {
+		dicts  int
+		shared bool
+	}{"its subroutines": {0, false}, "the font's": {0, true}, "one of dicts' subroutines": {3, false}, "the font's, of dicts": {3, true}} {
+		call := byte(callsubr)
+		if c.shared {
+			call = callgsubr
+		}
+		var routines [][]byte
+		for depth := range byte(8) {
+			routines = append(routines, append(bytes.Repeat([]byte{zero - 107 + depth + 1, call}, 40), back))
+		}
+		program := append([]byte{zero, hmoveto}, append(bytes.Repeat([]byte{zero - 107, call}, 40), endchar)...)
+		files[name] = squared(c.dicts, c.shared, program, routines...)
+	}
+	for name, file := range files {
+		face, drawn := bounded(t, file, 0, []rune("B"), cells[5])
+		if face == nil || drawn || cells[5].draw(face, 'A') == nil {
+			t.Fatalf("%s, %d bytes: opened %v, drawn %v", name, len(file), face != nil, drawn)
+		}
+		face.file.left = most
+		if _, err := face.load(2); err != errMost {
+			t.Errorf("%s: stopped by %v", name, err)
+		}
+	}
+}
+
+// A program that calls often has sfnt look at the rest of itself each time, at far more bytes than
+// it makes segments: one of STIX's at a million for a thousand. It is drawn, by the segments
+// counted, which are not lost to a mask of hints that looks like the program's end.
+func TestAProgramOfManyCallsIsDrawn(t *testing.T) {
+	const hstem, hintmask = 1, 19
+	hints := []byte{zero, zero + 1, zero, zero + 1, hstem, hintmask, endchar, zero, hmoveto}
+	lines := append(bytes.Repeat([]byte{zero + 100, zero + 100, zero - 100, zero - 100}, 12), hlineto)
+	program := slices.Concat(hints, bytes.Repeat([]byte{hintmask, back, zero - 107, callsubr}, 300), []byte{endchar})
+	for _, dicts := range []int{0, 3} {
+		face := open(t, squared(dicts, false, program, append(lines, back)), 0)
+		if cells[5].draw(face, 'B') == nil || !face.file.exact {
+			t.Errorf("of %d dicts: not drawn, or not counted", dicts)
+		}
+	}
+	r := &reader{}
+	if r.run(slices.Concat(hints, lines, []byte{back}, lines)); r.left != -(2 + 49 + (9+49+1)/16) {
+		t.Errorf("a program of 49 segments, of 48 arguments and one, is counted %d", -r.left)
+	}
+}
+
+func FuzzAnyBytesAreAFaceOrAnError(f *testing.F) {
+	add := func(file []byte) { f.Add(file, uint8(0), "Bx\u0301", uint8(24), uint8(24), uint8(19)) }
+	for _, file := range goFonts {
+		add(file)
+	}
+	small := [][]byte{squared(0, true, []byte{zero, hmoveto, zero - 107, callgsubr, endchar}), squared(3, false, []byte{zero, hmoveto, zero - 107, callsubr, endchar}),
+		join(lettered(map[string][]byte{"GPOS": standing(markToBase, 3, 2, [2]int{300, 1200}, [2]int{800, 1500})}), 0)}
+	add(collection(small...))
+	for _, file := range small {
+		add(file)
+		for i := range u16(file, 4) { // a parser's panic is found at the first bytes of a table
+			entry := file[12+16*i:]
+			for at := range min(8, u32(entry, 12)) {
+				for value := range 256 {
+					other := slices.Clone(file)
+					other[u32(entry, 8)+at] = byte(value)
+					add(other)
+				}
+			}
+		}
+	}
+	f.Fuzz(func(t *testing.T, file []byte, index uint8, runes string, width, height, baseline uint8) {
+		bounded(t, file, int(index), []rune(runes), cell{int(width), int(height), int(baseline)})
+	})
 }
 
 // ideograph is one of three thousand in turn, as a screen of text brings them for the first time

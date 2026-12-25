@@ -5,14 +5,6 @@ an item when it lands; this file is not a changelog.
 
 Priorities: P1 is wanted next, P2 is convenient follow-up, P3 is an idea.
 
-## A file made to harm is not held off
-
-- Priority: P1
-- Affected files: `reader.go`
-
-x/image bounds neither the points of a glyph nor the time it takes: 828 bytes of glyphs made of
-glyphs take over a second and 370 MB to draw one. Closes with a bound on both for each call.
-
 ## A CFF glyph drawn with flex is refused
 
 - Priority: P3
