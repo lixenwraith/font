@@ -107,7 +107,7 @@ func (f *Face) Cover(mask []byte, runes []rune, width, height, baseline int) (dr
 // lay sets the glyphs of runes out in the outline, and returns how far they go on and whether
 // the face has them all. Past the first a rune is a mark, or a letter that has no cell of its
 // own, as Thai's am, laid beside it. What takes GSUB to join or to put in its place is refused,
-// as two emoji and an Indic vowel sign are.
+// as two emoji are, and an Indic vowel sign that goes beside its letter.
 func (f *Face) lay(runes []rune) (advance fixed.Int26_6, ok bool) {
 	f.glyphs, f.outline = f.glyphs[:0], f.outline[:0]
 	if len(runes) > 1 {
