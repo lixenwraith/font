@@ -28,7 +28,8 @@ type Face struct {
 
 	buf     sfnt.Buffer
 	glyphs  []glyph
-	outline sfnt.Segments // of all of them, y down from where the first stands on the line
+	outline sfnt.Segments       // of all of them, y down from where the first stands on the line
+	ink     fixed.Rectangle26_6 // the outline's
 	runes   []rune
 	text    []byte
 	norm    norm.Iter
@@ -68,7 +69,7 @@ func Open(file []byte, index int) (face *Face, err error) {
 	r.dicts = r.cff && cid(r.tables[0].bytes)
 	r.left = most
 	for c := '!'; c <= unicode.MaxRune && r.left >= 0; c++ {
-		if _, ok := f.lay([]rune{c}); ok && len(f.outline) > 0 {
+		if _, ok := f.lay([]rune{c}); ok && !f.ink.Empty() {
 			return f, nil
 		}
 	}
@@ -84,7 +85,33 @@ func Open(file []byte, index int) (face *Face, err error) {
 // under the first baseline rows, and what would pass the cell is drawn smaller. It reports
 // whether the face draws them all, mask left as it was where not, and keeps neither slice.
 func (f *Face) Cover(mask []byte, runes []rune, width, height, baseline int) (drawn bool) {
-	if f == nil || width < 1 || height < 1 || width > len(mask)/height || baseline < 1 || baseline > height {
+	if width < 1 || height < 1 || width > len(mask)/height || baseline < 1 || baseline > height {
+		return false
+	}
+	return f.alone(func() bool {
+		advance, ok := f.lay(runes)
+		if ok {
+			f.fill(width, height, baseline, advance)
+			copy(mask, f.shares.Pix)
+		}
+		return ok
+	})
+}
+
+// Has reports whether Cover draws r by itself, in any cell: not where the face has no glyph for
+// it, or an empty one, or one it cannot draw. It loads the glyph to know, which is half of what
+// Cover does, and allocates nothing.
+func (f *Face) Has(r rune) bool {
+	return f.alone(func() bool {
+		_, ok := f.lay([]rune{r})
+		return ok
+	})
+}
+
+// alone has draw run while no other call does, within what a cell may take, and is false where the
+// file has it panic
+func (f *Face) alone(draw func() bool) (drawn bool) {
+	if f == nil {
 		return false
 	}
 	f.mu.Lock()
@@ -96,12 +123,7 @@ func (f *Face) Cover(mask []byte, runes []rune, width, height, baseline int) (dr
 		}
 	}()
 	f.file.left = most
-	advance, ok := f.lay(runes)
-	if !ok || !f.fill(width, height, baseline, advance) {
-		return false
-	}
-	copy(mask, f.shares.Pix)
-	return true
+	return draw()
 }
 
 // lay sets the glyphs of runes out in the outline, and returns how far they go on and whether
@@ -109,7 +131,7 @@ func (f *Face) Cover(mask []byte, runes []rune, width, height, baseline int) (dr
 // own, as Thai's am, laid beside it. What takes GSUB to join or to put in its place is refused,
 // as two emoji are, and an Indic vowel sign that goes beside its letter.
 func (f *Face) lay(runes []rune) (advance fixed.Int26_6, ok bool) {
-	f.glyphs, f.outline = f.glyphs[:0], f.outline[:0]
+	f.glyphs, f.outline, f.ink = f.glyphs[:0], f.outline[:0], fixed.Rectangle26_6{}
 	if len(runes) > 1 {
 		runes = f.joined(runes)
 	}
@@ -124,11 +146,11 @@ func (f *Face) lay(runes []rune) (advance fixed.Int26_6, ok bool) {
 			return 0, false
 		}
 		segments, err := f.load(index)
-		if err != nil || len(segments) == 0 && !blank(r) {
-			return 0, false // a picture in colors, or a rune the font has no glyph for but says it has
+		if err != nil {
+			return 0, false
 		}
-		if len(runes) > 1 {
-			g.ink = segments.Bounds()
+		if g.ink = segments.Bounds(); f.none(g.ink) && !blank(r) {
+			return 0, false // a picture in colors, or a rune the font only says it has
 		}
 		switch {
 		case i > 0 && unicode.In(r, unicode.Mn, unicode.Me):
@@ -140,18 +162,28 @@ func (f *Face) lay(runes []rune) (advance fixed.Int26_6, ok bool) {
 			return 0, false
 		}
 		f.glyphs = append(f.glyphs, g)
-		at := len(f.outline)
+		at, off := len(f.outline), fixed.Point26_6{X: g.x, Y: g.y}
 		f.outline = append(f.outline, segments...)
+		if !g.ink.Empty() {
+			f.ink = f.ink.Union(g.ink.Add(off))
+		}
 		if i > 0 {
 			for j := range f.outline[at:] {
 				args := &f.outline[at+j].Args
 				for k := range args {
-					args[k] = args[k].Add(fixed.Point26_6{X: g.x, Y: g.y})
+					args[k] = args[k].Add(off)
 				}
 			}
 		}
 	}
 	return advance, len(runes) > 0
+}
+
+// none is whether a glyph's outline stands for none: an empty one, or a speck of a few units, as
+// fonts have for a rune they do not draw. Of 6,624 faces nearly every speck is within a 45th of
+// an em, and the least dot is a 43rd.
+func (f *Face) none(ink fixed.Rectangle26_6) bool {
+	return ink.Empty() || max(ink.Max.X-ink.Min.X, ink.Max.Y-ink.Min.Y) <= f.unit/45
 }
 
 // load is a glyph's outline. A CFF font draws one by a program, whose subroutines may call
@@ -233,11 +265,11 @@ func (f *Face) stand(g *glyph, r rune, letter int) {
 		over = on.advance / 2
 	}
 	g.x = on.x + over
-	switch laid, gap := f.outline.Bounds(), f.unit/16; class {
+	switch gap := f.unit / 16; class {
 	case above:
-		g.y = min(0, laid.Min.Y-gap-g.ink.Max.Y)
+		g.y = min(0, f.ink.Min.Y-gap-g.ink.Max.Y)
 	case below:
-		g.y = max(0, laid.Max.Y+gap-g.ink.Min.Y)
+		g.y = max(0, f.ink.Max.Y+gap-g.ink.Min.Y)
 	}
 }
 
@@ -253,16 +285,15 @@ func (g *glyph) middle() fixed.Int26_6 {
 const square = 0.88
 
 // fill draws the outline in shares, at the size at which an ideograph fills the rows above the
-// line or the smaller one at which the advance and the ink are within the cell, and reports
-// whether any of it shows
-func (f *Face) fill(width, height, baseline int, advance fixed.Int26_6) bool {
+// line or the smaller one at which the advance and the ink are within the cell
+func (f *Face) fill(width, height, baseline int, advance fixed.Int26_6) {
 	n := width * height
 	f.shares = image.Alpha{Pix: slices.Grow(f.shares.Pix[:0], n)[:n], Stride: width, Rect: image.Rect(0, 0, width, height)}
-	if len(f.outline) == 0 {
+	ink := f.ink
+	if ink.Empty() {
 		clear(f.shares.Pix)
-		return true
+		return
 	}
-	ink := f.outline.Bounds()
 	left, right, top, foot := float64(ink.Min.X), float64(ink.Max.X), -float64(ink.Min.Y), float64(ink.Max.Y)
 	wide, up, down := float64(width), float64(baseline), float64(height-baseline)
 	scale := min(up/(square*float64(f.unit)), wide/float64(advance), wide/(right-left))
@@ -297,5 +328,4 @@ func (f *Face) fill(width, height, baseline int, advance fixed.Int26_6) bool {
 		}
 	}
 	z.Draw(&f.shares, f.shares.Rect, image.Opaque, image.Point{})
-	return slices.ContainsFunc(f.shares.Pix, func(share byte) bool { return share > 0 })
 }

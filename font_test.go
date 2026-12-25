@@ -300,8 +300,9 @@ func TestManyGoroutinesDrawWithOneFace(t *testing.T) {
 		for range 8 {
 			all.Go(func() {
 				for _, i := range rand.Perm(len(want)) {
-					if got := cells[i%len(cells)].draw(face, rune('!'+i)); !bytes.Equal(got, want[i]) {
-						t.Errorf("%c is drawn otherwise beside others", '!'+i)
+					r := rune('!' + i)
+					if got := cells[i%len(cells)].draw(face, r); !bytes.Equal(got, want[i]) || face.Has(r) != (want[i] != nil) {
+						t.Errorf("%c is drawn otherwise beside others", r)
 					}
 				}
 			})
@@ -310,12 +311,31 @@ func TestManyGoroutinesDrawWithOneFace(t *testing.T) {
 	}
 }
 
-func TestCoverAllocatesNothing(t *testing.T) {
+// Has is Cover's answer for a rune alone, whatever the cell, and what both take shows something
+func TestHasIsTrueWhereCoverDrawsTheRune(t *testing.T) {
+	large := cell{96, 96, 78}
+	atRandom(t, 20000, func(face *Face, runes []rune, c cell) bool {
+		r := runes[0]
+		has, drawn := face.Has(r), large.draw(face, r)
+		if small := c.draw(face, r); has != (small != nil) || has != (drawn != nil) {
+			t.Errorf("Has is %v, and Cover %v and %v in two cells", has, small != nil, drawn != nil)
+		}
+		if has && !blank(r) && !slices.ContainsFunc(drawn, func(share byte) bool { return share > 0 }) {
+			t.Error("a glyph that shows nothing is drawn")
+		}
+		return has
+	})
+}
+
+func TestCoverAndHasAllocateNothing(t *testing.T) {
 	mask, c := make([]byte, 24*24), cells[5]
 	face := open(t, join(lettered(map[string][]byte{"GPOS": standing(markToMark, 4, 3, [2]int{}, [2]int{})}), 0), 0)
 	for _, runes := range [][]rune{[]rune("H"), []rune("x\u0301\u0323"), []rune("\u4e00"), []rune("H\ufe0f")} {
 		if n := testing.AllocsPerRun(100, func() { face.Cover(mask, runes, c.width, c.height, c.baseline) }); n > 0 {
 			t.Errorf("%+q allocates %v times", string(runes), n)
+		}
+		if n := testing.AllocsPerRun(100, func() { face.Has(runes[0]) }); n > 0 {
+			t.Errorf("to know of %+q allocates %v times", runes[0], n)
 		}
 	}
 }
@@ -329,7 +349,7 @@ func TestNoCellIsDrawnOfNoSense(t *testing.T) {
 			t.Errorf("%+v is drawn", c)
 		}
 	}
-	if face.Cover(mask, nil, 24, 24, 19) || (*Face)(nil).Cover(mask, []rune{'x'}, 24, 24, 19) {
+	if face.Cover(mask, nil, 24, 24, 19) || (*Face)(nil).Cover(mask, []rune{'x'}, 24, 24, 19) || (*Face)(nil).Has('x') {
 		t.Error("no runes are drawn, or no face draws")
 	}
 	if slices.ContainsFunc(mask, func(share byte) bool { return share > 0 }) {
@@ -424,6 +444,16 @@ func TestAPictureInColorsIsDrawnByItsOutlineOrNot(t *testing.T) {
 	}
 	if !bytes.Equal(c.draw(face, ' '), make([]byte, c.width*c.height)) {
 		t.Error("a space is not a blank cell")
+	}
+}
+
+// Of a rune it does not draw a font may have a speck, which shows in a large cell alone
+func TestASpeckIsNoGlyph(t *testing.T) {
+	face := open(t, join(outlined("A\u00bf.", []int{0, 1000, 1000, 1000}, nil, block(0, 0, 900, 900), block(0, 0, 10, 40), block(0, 0, 60, 60)), 0), 0)
+	for _, c := range append(cells, cell{96, 96, 78}) {
+		if c.draw(face, '\u00bf') != nil || c.draw(face, '.') == nil {
+			t.Errorf("a speck is drawn in %+v, or a dot is not", c)
+		}
 	}
 }
 
@@ -597,6 +627,11 @@ func bounded(t testing.TB, file []byte, index int, runes []rune, c cell) (face *
 	if len(bytes.Trim(mask, "\xaa")) > 0 {
 		t.Errorf("the mask is written past the cell, or of a cell not drawn: %v", drawn)
 	}
+	if len(runes) > 0 && min(c.width, c.height, c.baseline) > 0 && c.baseline <= c.height {
+		if has := face.Has(runes[0]); has != (c.draw(face, runes[0]) != nil) {
+			t.Errorf("Has is %v of %+q, and Cover is not", has, runes[0])
+		}
+	}
 	if took := time.Since(start); took > 2*time.Second {
 		t.Errorf("a file of %d bytes takes %v", len(file), took)
 	}
@@ -747,6 +782,21 @@ func BenchmarkCover(b *testing.B) {
 						}
 					}
 					z.Draw(mask, mask.Rect, image.Opaque, image.Point{})
+				}
+			})
+		}
+	}
+}
+
+// A rune the face draws has its glyph loaded, and one it has none for is only looked up
+func BenchmarkHas(b *testing.B) {
+	for _, k := range kinds {
+		for name, rune := range map[string]func(i int) rune{"drawn": ideograph, "lacked": func(i int) rune { return '\u1200' + rune(i%300) }} {
+			b.Run(k.kind+"/"+name, func(b *testing.B) {
+				face := ofSystem(b, k.name, 0)
+				b.ReportAllocs()
+				for i := 0; b.Loop(); i++ {
+					face.Has(rune(i))
 				}
 			})
 		}
