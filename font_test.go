@@ -633,6 +633,7 @@ func TestAProgramOfManyCallsIsDrawn(t *testing.T) {
 
 func FuzzAnyBytesAreAFaceOrAnError(f *testing.F) {
 	add := func(file []byte) { f.Add(file, uint8(0), "Bx\u0301", uint8(24), uint8(24), uint8(19)) }
+	add(nil) // of which sfnt panics
 	for _, file := range goFonts {
 		add(file)
 	}

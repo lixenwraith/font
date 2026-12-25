@@ -155,9 +155,9 @@ func (f *Face) lay(runes []rune) (advance fixed.Int26_6, ok bool) {
 }
 
 // load is a glyph's outline. A CFF font draws one by a program, whose subroutines may call
-// each other ten deep and as often as they like, and sfnt counts neither its segments nor
-// its time. It makes at most one of each byte sfnt looks at, and where that comes to too many,
-// as of a program of a thousand calls, those it does make are counted.
+// each other ten deep and as often as they like, and sfnt counts neither its segments nor its
+// time. A byte that sfnt looks at makes one segment at most: only where those bytes are too
+// many, as with a thousand calls, is the glyph loaded again and the segments counted.
 func (f *Face) load(index sfnt.GlyphIndex) (sfnt.Segments, error) {
 	left := f.file.left
 	f.file.charstring = charstring{loading: true, glyph: int(index)}
@@ -292,7 +292,8 @@ func (f *Face) fill(width, height, baseline int, advance fixed.Int26_6) bool {
 		case sfnt.SegmentOpQuadTo:
 			z.QuadTo(x0, y0, float32(a[1].X)*s+dx, float32(a[1].Y)*s+dy)
 		case sfnt.SegmentOpCubeTo:
-			z.CubeTo(x0, y0, float32(a[1].X)*s+dx, float32(a[1].Y)*s+dy, float32(a[2].X)*s+dx, float32(a[2].Y)*s+dy)
+			z.CubeTo(x0, y0, float32(a[1].X)*s+dx, float32(a[1].Y)*s+dy,
+				float32(a[2].X)*s+dx, float32(a[2].Y)*s+dy)
 		}
 	}
 	z.Draw(&f.shares, f.shares.Rect, image.Opaque, image.Point{})
