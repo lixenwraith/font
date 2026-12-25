@@ -4,7 +4,6 @@ package font
 
 import (
 	"errors"
-	"fmt"
 	"image"
 	"image/draw"
 	"slices"
@@ -22,6 +21,7 @@ import (
 // Face is one face of a font file. Any goroutine may call it, several at once.
 type Face struct {
 	mu   sync.Mutex // held through a call, which draws in what follows
+	file *reader
 	font *sfnt.Font
 	unit fixed.Int26_6 // the size at which sfnt has outlines in the font's own units
 
@@ -50,18 +50,15 @@ type glyph struct {
 func Open(file []byte, index int) (face *Face, err error) {
 	defer func() {
 		if recover() != nil { // sfnt does not claim to stand up to a file made to harm
-			face, err = nil, errors.New("font: a broken file")
+			face, err = nil, errBroken
 		}
 	}()
-	fonts, err := sfnt.ParseCollection(file)
-	if err == nil && (index < 0 || index >= fonts.NumFonts()) {
-		return nil, fmt.Errorf("font: no face %d in a file of %d, counted from 0", index, fonts.NumFonts())
-	}
-	f := &Face{}
-	if err == nil {
-		f.font, err = fonts.Font(index)
-	}
+	r, err := newReader(file, index)
 	if err != nil {
+		return nil, err
+	}
+	f := &Face{file: r}
+	if f.font, err = sfnt.ParseReaderAt(r); err != nil {
 		_, why, _ := strings.Cut(err.Error(), ": ")
 		return nil, errors.New("font: " + why)
 	}
@@ -71,7 +68,7 @@ func Open(file []byte, index int) (face *Face, err error) {
 			return f, nil
 		}
 	}
-	return nil, errors.New("font: it draws no rune")
+	return nil, r.nothing()
 }
 
 // Cover lays a cell's runes out together, a base and its marks, and writes over whatever
@@ -179,10 +176,21 @@ func hidden(r rune) bool {
 // blank is whether a glyph of nothing draws r
 func blank(r rune) bool { return unicode.Is(unicode.Zs, r) || r == '\u2800' || hidden(r) }
 
-// stand places a mark on the letter before it: over its middle, and clear of what is above or
-// below. One with a side of its own is where its outline has it, from the letter's start, middle
-// or end, as fonts differ in that.
+// stand places a mark on the letter before it, or on another mark of that letter's, where GPOS
+// has it. In a face with no place for the two it goes over the letter's middle, and clear of
+// what is above or below; one with a side of its own is where its outline has it, from the
+// letter's start, middle or end, as fonts differ in that.
 func (f *Face) stand(g *glyph, r rune, letter int) {
+	for i := len(f.glyphs) - 1; i >= letter; i-- {
+		kind := markToMark
+		if i == letter {
+			kind = markToBase
+		}
+		if x, y, ok := f.attach(kind, g.index, f.glyphs[i].index); ok {
+			g.x, g.y = f.glyphs[i].x+x, f.glyphs[i].y-y
+			return
+		}
+	}
 	const below, above = 220, 230 // Unicode's combining classes
 	f.text = utf8.AppendRune(f.text[:0], r)
 	class := norm.NFC.Properties(f.text).CCC()

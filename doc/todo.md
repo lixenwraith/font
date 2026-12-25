@@ -5,32 +5,33 @@ an item when it lands; this file is not a changelog.
 
 Priorities: P1 is wanted next, P2 is convenient follow-up, P3 is an idea.
 
-## What x/image refuses or cannot draw
+## A file made to harm is not held off
 
 - Priority: P1
-- Affected files: `font.go`
+- Affected files: `reader.go`
 
-Found of its v0.49.0 over the fonts of a Linux desktop:
+x/image bounds neither the points of a glyph nor the time it takes: 828 bytes of glyphs made of
+glyphs take over a second and 370 MB to draw one. Closes with a bound on both for each call.
 
-- A file with a table off a four-byte boundary is refused: each face of WenQuanYi Zen
-  Hei (`wqy-zenhei.ttc`) is, and FreeType opens all three.
-- A broken file may panic: nil bytes do, and so does one byte changed in the kerning
-  (`GPOS`) of Noto Sans Hebrew. `Open` recovers, and says the file is broken.
-- A file made to harm is not held off, as x/image says of itself: 828 bytes of glyphs
-  made of glyphs take over a second and 370 MB to draw one.
-- A variable font is drawn in its default style alone, and one whose outlines are `CFF2`
-  is refused: x/image reads neither that table nor the styles'.
-- A glyph in colors may have no outline to draw. Each picture of Noto Color Emoji (`CBDT`)
-  is an error. One that a `COLR`, `sbix` or `SVG` table draws, of which x/image reads
-  none, is no error: it loads as the outline its font has in one color, as Bungee Spice's
-  do, or as an empty one, as Twemoji's do and a space's does, and that table's own list of
-  glyphs tells the last two apart.
-- A mark is not placed on its base: of `GPOS` the kerning alone is read, and `GSUB` not
-  at all. Most faces draw a mark over the letter before it by its own outline; Noto
-  Sans Mono and Noto Sans Hebrew leave its place to `GPOS`, and a mark of DejaVu Sans
-  Mono has a letter's width of its own.
+## A CFF glyph drawn with flex is refused
 
-Closes with each drawn, or refused by `Open` or by `Cover`, and a test that says which.
+- Priority: P3
+- Affected files: `reader.go`
+
+`flex` and `flex1`, by which a CFF font draws a shallow curve, are the two of its operators
+that x/image v0.49.0 has not: 4,250 glyphs of 76 faces in Ubuntu 24.04's packages, and more
+than half of TeX Gyre Pagella's. Closes with x/image having them, or with `reader` handing
+it the two curves each stands for.
+
+## What a font joins or moves by GSUB is refused
+
+- Priority: P3
+- Affected files: `font.go`, `marks.go`
+
+An emoji made of several is its first one, and an Indic letter with a vowel sign that takes room
+of its own the letter alone, as a terminal shows what no face has whole. Closes with the
+ligatures of `GSUB` read as `marks.go` reads `GPOS`, and the scripts whose signs change sides
+drawn in their order, or with those left to a font that needs neither.
 
 ## A glyph in colors is drawn by no face
 

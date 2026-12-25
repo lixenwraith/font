@@ -46,10 +46,13 @@ drawn := face.Cover(mask, []rune{'字'}, 24, 24, 19)
   here. A glyph wider than the cell by its advance is drawn at the size that fits, so a
   face of one width is as large in a column as the font it stands beside.
 - Runes that Unicode has one for are drawn as that where the face has it: é, が, or 한 from
-  its three letters. Else a mark stands over the letter's middle, clear of a tall one and of other
-  marks.
+  its three letters. Else a mark stands where the font's `GPOS` table has it, and in a font
+  with no place for it over the letter's middle, clear of a tall one and of other marks.
 - A selector or a joiner shows nothing, and is no reason to refuse. What a font joins or
   moves by its `GSUB` table is refused: an emoji made of two, an Indic vowel sign.
+- A glyph that is a picture in colors is drawn in one where the font has an outline for it,
+  and refused where it has none, as is a rune whose glyph is empty and is no space: another
+  face may have it. A variable font is drawn in its default style.
 
 A `*font.Face` is what terminal's `glyph.Font` takes in its `Fallback`, with neither
 module importing the other:

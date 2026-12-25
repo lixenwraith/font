@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"image"
 	"image/draw"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -99,10 +101,47 @@ func (c cell) box(mask []byte) (left, top, right, foot int) {
 	return left, top, right, foot
 }
 
-// everyFace is Go's faces, and those of the system's that the tests know of
+// Operators of a charstring; a number from -107 to 107 is a byte, 139 more
+const (
+	hlineto, callsubr, back, endchar, hmoveto, callgsubr = 6, 10, 11, 14, 22, 29
+	zero                                                 = 139
+)
+
+// squared is a CFF font whose A is a square a subroutine draws, and whose B is a program: its
+// subroutines are the font's, or those of its one dict or the last of dicts
+func squared(dicts int, shared bool, program []byte, routines ...[]byte) []byte {
+	routines = append(routines, []byte{zero + 100, zero + 100, zero - 100, zero - 100, hlineto, back})
+	call, all, own := byte(callsubr), [][]byte(nil), routines
+	if shared {
+		call, all, own = callgsubr, routines, nil
+	}
+	square := []byte{zero, hmoveto, zero - 107 + byte(len(routines)-1), call, endchar}
+	return join(programmed("AB", dicts, all, own, []byte{endchar}, square, program), 0)
+}
+
+// lettered is a small TrueType font: letters of Go's, two marks and a space, a letter made of
+// two others, and what more tables it is to have
+func lettered(more map[string][]byte) map[string][]byte {
+	outlines, advances := [][]byte{nil}, []int{1000}
+	for _, r := range "Hx´.p" {
+		outline, advance := of(goregular.TTF, r)
+		outlines, advances = append(outlines, outline), append(advances, advance)
+	}
+	advances[3], advances[4] = 0, 0
+	both := slices.Concat(words(-1, 0, 0, 0, 0), words(0x22, 2, 0), words(0x3, 3, 200, 40))
+	tables := outlined("Hx\u0301\u0323p y", append(advances, 600, 1000), append(outlines, nil, both)...)
+	for name, table := range more {
+		tables[name] = table
+	}
+	return tables
+}
+
+// everyFace is Go's faces, the small ones, and those of the system's that the tests know of
 func everyFace(t testing.TB) (all []*Face) {
-	files := slices.Clone(goFonts)
-	for _, name := range [...]string{"NotoSansCJK-Regular.ttc", "DroidSansFallbackFull.ttf", "DejaVuSansMono.ttf", "FreeSerif.ttf"} {
+	twice := []byte{zero, hmoveto, zero - 107, callsubr, zero + 50, hmoveto, zero - 107, callsubr, endchar}
+	files := append(slices.Clone(goFonts), join(lettered(nil), 0), squared(0, false, twice), squared(3, false, twice),
+		join(lettered(map[string][]byte{"GPOS": standing(markToBase, 3, 1, [2]int{300, 1200}, [2]int{800, 1500})}), 0))
+	for _, name := range [...]string{"NotoSansCJK-Regular.ttc", "DroidSansFallbackFull.ttf", "wqy-zenhei.ttc", "DejaVuSansMono.ttf", "FreeSerif.ttf"} {
 		if file := system(name); file != nil {
 			files = append(files, file)
 			t.Log("with the system's", name)
@@ -245,8 +284,8 @@ func TestManyGoroutinesDrawWithOneFace(t *testing.T) {
 
 func TestCoverAllocatesNothing(t *testing.T) {
 	mask, c := make([]byte, 24*24), cells[5]
-	face := open(t, goregular.TTF, 0)
-	for _, runes := range [][]rune{[]rune("H"), []rune("e\u0301"), []rune("\u4e00"), []rune("H\ufe0f")} {
+	face := open(t, join(lettered(map[string][]byte{"GPOS": standing(markToMark, 4, 3, [2]int{}, [2]int{})}), 0), 0)
+	for _, runes := range [][]rune{[]rune("H"), []rune("x\u0301\u0323"), []rune("\u4e00"), []rune("H\ufe0f")} {
 		if n := testing.AllocsPerRun(100, func() { face.Cover(mask, runes, c.width, c.height, c.baseline) }); n > 0 {
 			t.Errorf("%+q allocates %v times", string(runes), n)
 		}
@@ -270,6 +309,96 @@ func TestNoCellIsDrawnOfNoSense(t *testing.T) {
 	}
 }
 
+// sfnt refuses a table off a boundary of four bytes, as every one of WenQuanYi Zen Hei's, and
+// one out of its order; it reads the kerning, whose faults are no fault here, and not what
+// varies a font, which is drawn as it stands
+func TestAFontIsDrawnWhateverLiesAroundItsOutlines(t *testing.T) {
+	want := open(t, join(lettered(nil), 0), 0)
+	junk := bytes.Repeat([]byte{0xff}, 40)
+	more := lettered(map[string][]byte{"GPOS": junk, "GSUB": junk, "fvar": junk, "gvar": junk, "kern": junk, "name": junk, "post": junk, "OS/2": junk})
+	names := strings.Fields("post OS/2 name maxp loca kern hmtx hhea head gvar glyf fvar cmap GSUB GPOS")
+	for off := range 4 {
+		face := open(t, join(more, off, names...), 0)
+		for _, r := range "Hxpy" {
+			if c := cells[5]; !bytes.Equal(c.draw(face, r), c.draw(want, r)) {
+				t.Errorf("tables %d bytes off a boundary draw another %c", off, r)
+			}
+		}
+	}
+}
+
+func TestOpenTakesTheFaceOfACollectionAskedFor(t *testing.T) {
+	files, c := [][]byte{goregular.TTF, squared(0, true, []byte{endchar}), gomono.TTF}, cells[5]
+	file := collection(files...)
+	for i, alone := range files {
+		if !bytes.Equal(c.draw(open(t, file, i), 'A'), c.draw(open(t, alone, 0), 'A')) {
+			t.Errorf("face %d is another", i)
+		}
+	}
+}
+
+func TestOpenSaysWhatItRefuses(t *testing.T) {
+	bare := outlined("AB", []int{1000, 1000, 1000}, nil, nil, nil)
+	bare["glyf"] = make([]byte, 4)
+	colored := maps.Clone(bare)
+	colored["COLR"] = words(0)
+	for _, c := range []struct {
+		what, why string
+		file      []byte
+		index     int
+	}{
+		{"nil", "no TrueType or OpenType file", nil, 0},
+		{"a text", "no TrueType or OpenType file", []byte("no font at all, though it is long enough for one"), 7},
+		{"a number past a font's one", "no face 1 in a file of 1", goregular.TTF, 1},
+		{"a number under none", "no face -1 in a file of 1", goregular.TTF, -1},
+		{"a number past a collection's last", "no face 2 in a file of 2", collection(goregular.TTF, gomono.TTF), 2},
+		{"a style of a variable font", "no face 65536 in a file of 1", goregular.TTF, 65536},
+		{"a file cut short", "broken", goregular.TTF[:len(goregular.TTF)/2], 0},
+		{"outlines of CFF2", "CFF2", join(map[string][]byte{"CFF2": words(2), "fvar": words(1)}, 0), 0},
+		{"pictures alone", "pictures in colors", join(map[string][]byte{"CBDT": words(3), "CBLC": words(3)}, 0), 0},
+		{"pictures over outlines of nothing", "pictures in colors", join(colored, 0), 0},
+		{"outlines of nothing", "no outlines", join(bare, 0), 0},
+		{"bitmaps alone", "no outlines", join(map[string][]byte{"EBDT": words(2), "glyf": nil}, 0), 0},
+	} {
+		face, err := Open(c.file, c.index)
+		if face != nil || err == nil || !strings.HasPrefix(err.Error(), "font: ") || !strings.Contains(err.Error(), c.why) {
+			t.Errorf("%s opens as %v: %v, want %q", c.what, face != nil, err, c.why)
+		}
+	}
+}
+
+// Many a font has empty glyphs for the runes it draws none of, a thousand ahead of its first letter
+// in SetoFont's: it opens, and those are another face's to draw
+func TestAFontOfManyEmptyGlyphsOpens(t *testing.T) {
+	outlines, advances, runes := make([][]byte, 5001), make([]int, 5001), make([]rune, 5000)
+	for i := range runes {
+		runes[i] = '\u4e00' + rune(i)
+	}
+	outlines[5000] = block(100, 0, 900, 900)
+	face, c := open(t, join(outlined(string(runes), advances, outlines...), 0), 0), cells[5]
+	if c.draw(face, runes[0]) != nil || c.draw(face, runes[4999]) == nil {
+		t.Error("an empty glyph is drawn, or the one that is not is not")
+	}
+}
+
+// Of a font of pictures in colors a glyph with an outline is drawn in one color, and one whose
+// outline is empty is not, but for a space
+func TestAPictureInColorsIsDrawnByItsOutlineOrNot(t *testing.T) {
+	h, advance := of(goregular.TTF, 'H')
+	tables := outlined("AB ", []int{0, advance, advance, advance}, nil, h, nil, nil)
+	tables["COLR"] = words(0)
+	face, c := open(t, join(tables, 0), 0), cells[4]
+	if !bytes.Equal(c.draw(face, 'A'), c.draw(open(t, goregular.TTF, 0), 'H')) {
+		t.Error("the outline is not drawn")
+	}
+	if c.draw(face, 'B') != nil {
+		t.Error("an outline of nothing is drawn")
+	}
+	if !bytes.Equal(c.draw(face, ' '), make([]byte, c.width*c.height)) {
+		t.Error("a space is not a blank cell")
+	}
+}
+
 // Letters and marks Unicode has one rune for are drawn as that: Go's fonts have no mark of their
 // own, and Noto's Hangul and kana none that would stand on another letter
 func TestRunesOfOneRuneAreDrawnAsIt(t *testing.T) {
@@ -284,6 +413,37 @@ func TestRunesOfOneRuneAreDrawnAsIt(t *testing.T) {
 		for whole, apart := range map[rune]string{'が': "か\u3099", 'ぱ': "は\u309a", '한': "\u1112\u1161\u11ab"} {
 			if want := c.draw(face, whole); want == nil || !bytes.Equal(c.draw(face, []rune(apart)...), want) {
 				t.Errorf("%+q is not drawn as %c", apart, whole)
+			}
+		}
+	})
+}
+
+func TestAMarkStandsWhereTheFontHasIt(t *testing.T) {
+	m, o := [2]int{300, 1200}, [2]int{800, 1500}
+	for _, kind := range []int{markToBase, extension, markToMark} {
+		runes, on := []rune("x\u0301"), 2
+		if kind == markToMark {
+			runes, on = []rune("x\u0323\u0301"), 4
+		}
+		face := open(t, join(lettered(map[string][]byte{"GPOS": standing(kind, 3, on, m, o)}), 0), 0)
+		if _, ok := face.lay(runes); !ok {
+			t.Fatalf("lookup %d: %+q is not laid out", kind, string(runes))
+		}
+		last, under := face.glyphs[len(runes)-1], face.glyphs[len(runes)-2]
+		if last.x-under.x != 500 || last.y-under.y != -300 {
+			t.Errorf("lookup %d: the mark is at %d, %d of what it stands on, want 500, -300", kind, last.x-under.x, last.y-under.y)
+		}
+	}
+	t.Run("Hebrew", func(t *testing.T) { // which leaves every place to the font's table
+		face := ofSystem(t, "NotoSansHebrew-Regular.ttf", 0)
+		for _, runes := range []string{"\u05d3\u05bc", "\u05e9\u05c1\u05b8"} {
+			if _, ok := face.lay([]rune(runes)); !ok {
+				t.Fatalf("%+q is not laid out", runes)
+			}
+			for _, g := range face.glyphs[1:] {
+				if middle := g.x + g.middle(); middle < 0 || middle > face.glyphs[0].advance {
+					t.Errorf("%+q: a point is at %d, off its letter", runes, middle)
+				}
 			}
 		}
 	})
@@ -324,6 +484,46 @@ func TestWhatIsNoMarkIsLaidBesideALetterOrRefused(t *testing.T) {
 	}
 	if !bytes.Equal(c.draw(face, []rune("😀\ufe0f")...), c.draw(face, '😀')) {
 		t.Error("an emoji asked for as one is drawn otherwise")
+	}
+}
+
+// What fonts of a Linux desktop open as and draw, where the system has them
+func TestFontsOfTheSystem(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		faces        int
+		draws, lacks string
+	}{
+		{"NotoSansCJK-Regular.ttc", 10, "永龘かア한A", "😀א"},
+		{"NotoSerifCJK-Bold.ttc", 5, "永龘かア한A", "😀א"},
+		{"wqy-zenhei.ttc", 3, "永かア한A", "😀"}, // whose tables lie off their boundaries
+		{"DroidSansFallbackFull.ttf", 1, "永かア", "😀A한"},
+		{"ipag.ttf", 1, "永かアA", "한"},
+		{"unifont.otf", 1, "永かア한A", "😀"},
+		{"DejaVuSans.ttf", 1, "A😀א", "永"},
+		{"DejaVuSansMono.ttf", 1, "Aﺕ", "永א"},
+		{"FreeSerif.ttf", 1, "Aאक", "永"},
+		{"NotoSansMono-Regular.ttf", 1, "A", "永"},
+		{"Symbola_hint.ttf", 1, "A😀👍𝄞", "永"},
+		{"NotoColorEmoji.ttf", 0, "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			file := system(c.name)
+			if file == nil {
+				t.Skip("the system has none")
+			}
+			for index := range c.faces {
+				face := open(t, file, index)
+				for _, r := range c.draws + c.lacks {
+					if drawn := cells[5].draw(face, r) != nil; drawn != strings.ContainsRune(c.draws, r) {
+						t.Errorf("face %d: %c is drawn: %v", index, r, drawn)
+					}
+				}
+			}
+			if face, err := Open(file, c.faces); face != nil || err == nil {
+				t.Errorf("a face %d opens", c.faces)
+			}
+		})
 	}
 }
 
