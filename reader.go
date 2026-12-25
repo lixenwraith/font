@@ -55,7 +55,7 @@ func newReader(file []byte, index int) (*reader, error) {
 		return nil, errors.New("font: no TrueType or OpenType file")
 	}
 	if index < 0 || index >= faces {
-		return nil, fmt.Errorf("font: no face %d in a file of %d, counted from 0", index, faces)
+		return nil, fmt.Errorf("font: no face %d in a file of %d", index, faces)
 	}
 	found := map[string][]byte{}
 	for i := range min(u16(file, at+4), 256) { // the most sfnt takes

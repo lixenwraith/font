@@ -6,6 +6,7 @@ import (
 	"errors"
 	"image"
 	"image/draw"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -48,6 +49,7 @@ type glyph struct {
 // or one whose glyphs are all pictures in colors. The face reads its glyphs from file, so
 // the caller leaves it as it is.
 func Open(file []byte, index int) (face *Face, err error) {
+	defer debug.SetPanicOnFault(debug.SetPanicOnFault(true)) // a mapped file may be cut short
 	defer func() {
 		if recover() != nil { // sfnt does not claim to stand up to a file made to harm
 			face, err = nil, errBroken
@@ -87,6 +89,7 @@ func (f *Face) Cover(mask []byte, runes []rune, width, height, baseline int) (dr
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
 	defer func() {
 		if recover() != nil {
 			drawn = false
