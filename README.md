@@ -9,9 +9,9 @@ wide rune first of all.
 
 ## Status
 
-The calls are here and their engine is not: `Open` refuses every file, with an error
-that says so. The engine will be `golang.org/x/image`'s, behind these calls;
-[doc/todo.md](doc/todo.md) has what it owes.
+Both calls draw, by `golang.org/x/image`: its `font/sfnt` reads the file, and its `vector`
+fills the outlines, with no hinting.
+[doc/todo.md](doc/todo.md) has what is not drawn.
 
 ## Install
 
@@ -19,7 +19,9 @@ that says so. The engine will be `golang.org/x/image`'s, behind these calls;
 go get github.com/lixenwraith/font
 ```
 
-Go 1.27.4 or newer. Standard library only, until the engine.
+Go 1.27.4 or newer. It brings `golang.org/x/image`, the engine, and `golang.org/x/text`, by
+which a letter and its mark are known for one rune. A program is 450 KiB larger for it,
+stripped.
 
 ## Use
 
@@ -38,7 +40,16 @@ drawn := face.Cover(mask, []rune{'字'}, 24, 24, 19)
   is a pixel's share, 255 for all of it, rows top first. Letters stand on the line under
   the first `baseline` rows, here 19, so a face lines up with another beside it, and
   what would pass the cell is drawn smaller. It is false, and the mask as it was, where
-  the face does not draw them all. Any goroutine may call it, several at once.
+  the face does not draw them all. Any goroutine may call it, several at once, and one
+  waits for another's glyph.
+- An em is `baseline/0.88` pixels, at which an ideograph's square ends at the cell's top: 21.6
+  here. A glyph wider than the cell by its advance is drawn at the size that fits, so a
+  face of one width is as large in a column as the font it stands beside.
+- Runes that Unicode has one for are drawn as that where the face has it: é, が, or 한 from
+  its three letters. Else a mark stands over the letter's middle, clear of a tall one and of other
+  marks.
+- A selector or a joiner shows nothing, and is no reason to refuse. What a font joins or
+  moves by its `GSUB` table is refused: an emoji made of two, an Indic vowel sign.
 
 A `*font.Face` is what terminal's `glyph.Font` takes in its `Fallback`, with neither
 module importing the other:

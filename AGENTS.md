@@ -15,8 +15,9 @@ runes drawn with it. [doc/todo.md](doc/todo.md) says what is owed.
 
 ## Scope
 
-- The module imports the standard library alone. `golang.org/x/image` comes with
-  the engine, for the engine and nothing else.
+- The module imports the standard library, `golang.org/x/image` and `golang.org/x/text`
+  alone, and x/image brings `golang.org/x/sys`. Of x/image the engine takes `font/sfnt`
+  and `vector`, and of x/text `unicode/norm`, for the runes that are one: nothing else.
 - Bytes come in and bytes go out: the caller reads the file and owns the mask, and
   the module opens no file, reaches no device and knows no terminal.
 - `Face` is lixenwraith/terminal's `glyph.Face`, which neither module imports from
