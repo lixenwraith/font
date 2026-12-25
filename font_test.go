@@ -452,19 +452,23 @@ func TestAMarkStandsWhereTheFontHasIt(t *testing.T) {
 }
 
 // In a face that places no mark one stands over the letter's middle, clear of a tall one and of
-// a mark that is there, wherever the font has its origin
+// a mark that is there, wherever the font has its origin, and one with a side keeps to it
 func TestAMarkWithNoPlaceStandsClearOverItsLetter(t *testing.T) {
 	low, tall := block(200, 0, 800, 1000), block(200, 0, 800, 1500)
+	right, both := block(-250, 1100, -50, 1300), block(-100, 1100, 100, 1300)
 	for name, mark := range map[string][]byte{"start": block(400, 1100, 600, 1300), "middle": block(-100, 1100, 100, 1300), "end": block(-600, 1100, -400, 1300)} {
-		face := open(t, join(outlined("xH\u0301\u0338", []int{0, 1000, 1000, 0, 0}, nil, low, tall, mark, mark), 0), 0)
-		for runes, clear := range map[string]fixed.Int26_6{"x\u0301": 0, "H\u0301": 1, "x\u0301\u0301": 1, "x\u0338": 0} {
+		face := open(t, join(outlined("xH\u0301\u0338\u0901\u0942\u0327", []int{0, 1000, 1000, 0, 0, 0, 0, 0}, nil, low, tall, mark, mark, right, both, both), 0), 0)
+		for runes, want := range map[string]struct{ over, clear fixed.Int26_6 }{
+			"x\u0301": {500, 0}, "H\u0301": {500, 1}, "x\u0301\u0301": {500, 1}, "x\u0338": {500, 0},
+			"x\u0901": {850, 0}, "x\u0942": {1000, 0}, "x\u0327": {500, 0},
+		} {
 			face.lay([]rune(runes))
 			last := face.glyphs[len(face.glyphs)-1]
 			under := face.glyphs[len(face.glyphs)-2]
-			if middle := last.x + last.middle(); middle != 500 {
-				t.Errorf("%+q, from the letter's %s: the mark is over %d, and the letter's middle 500", runes, name, middle)
+			if middle := last.x + last.middle(); middle != want.over {
+				t.Errorf("%+q, from the letter's %s: the mark is over %d, want %d", runes, name, middle, want.over)
 			}
-			if gap := under.y + under.ink.Min.Y - last.y - last.ink.Max.Y; gap < 2048/16*clear {
+			if gap := under.y + under.ink.Min.Y - last.y - last.ink.Max.Y; gap < 2048/16*want.clear {
 				t.Errorf("%+q, from the letter's %s: the mark is %d above what is under it", runes, name, gap)
 			}
 		}

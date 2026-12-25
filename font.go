@@ -203,9 +203,9 @@ func hidden(r rune) bool {
 func blank(r rune) bool { return unicode.Is(unicode.Zs, r) || r == '\u2800' || hidden(r) }
 
 // stand places a mark on the letter before it, or on another mark of that letter's, where GPOS
-// has it. In a face with no place for the two it goes over the letter's middle, and clear of
-// what is above or below; one with a side of its own is where its outline has it, from the
-// letter's start, middle or end, as fonts differ in that.
+// has it. In a face with no place for the two, one that goes above, below, through or around a
+// letter is centered on it, clear of what is there, and one with a side of its own is where its
+// outline has it: from the letter's end where its ink is left of its origin, its start where right.
 func (f *Face) stand(g *glyph, r rune, letter int) {
 	for i := len(f.glyphs) - 1; i >= letter; i-- {
 		kind := markToMark
@@ -217,16 +217,20 @@ func (f *Face) stand(g *glyph, r rune, letter int) {
 			return
 		}
 	}
-	const below, above = 220, 230 // Unicode's combining classes
+	const overlay, below, above = 1, 220, 230 // Unicode's combining classes
 	f.text = utf8.AppendRune(f.text[:0], r)
 	class := norm.NFC.Properties(f.text).CCC()
-	on := f.glyphs[letter]
-	over := on.middle() - g.middle()
-	if class != below && class != above && !unicode.Is(unicode.Me, r) {
-		room := on.advance - g.advance
-		over = slices.MinFunc([]fixed.Int26_6{room, room / 2, 0}, func(a, b fixed.Int26_6) int {
-			return int(max(a-over, over-a) - max(b-over, over-b))
-		})
+	on, over := f.glyphs[letter], fixed.Int26_6(0)
+	switch middle, wide := g.middle(), g.ink.Max.X-g.ink.Min.X; {
+	case class == overlay || class == below || class == above || unicode.Is(unicode.Me, r):
+		over = on.middle() - middle
+	case g.advance > 0:
+		over = (on.advance - g.advance) / 2
+	case middle > wide/4:
+	case middle < -wide/4 || class < 10: // a vowel sign on both sides hangs from the letter's end
+		over = on.advance
+	default:
+		over = on.advance / 2
 	}
 	g.x = on.x + over
 	switch laid, gap := f.outline.Bounds(), f.unit/16; class {
