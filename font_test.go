@@ -42,6 +42,26 @@ var _ interface {
 var goFonts = [][]byte{goregular.TTF, gobold.TTF, gobolditalic.TTF, goitalic.TTF, gomedium.TTF, gomediumitalic.TTF, gomono.TTF,
 	gomonobold.TTF, gomonobolditalic.TTF, gomonoitalic.TTF, gosmallcaps.TTF, gosmallcapsitalic.TTF}
 
+// desktop is fonts of a Linux desktop: what their faces are called, and what each face draws and
+// lacks, which is nothing of a file that Open refuses
+var desktop = []struct{ file, faces, draws, lacks string }{
+	{"NotoSansCJK-Regular.ttc", "Noto Sans CJK JP, Noto Sans CJK KR, Noto Sans CJK SC, Noto Sans CJK TC, Noto Sans CJK HK, " +
+		"Noto Sans Mono CJK JP, Noto Sans Mono CJK KR, Noto Sans Mono CJK SC, Noto Sans Mono CJK TC, Noto Sans Mono CJK HK", "永龘かア한A", "😀א"},
+	{"NotoSerifCJK-Bold.ttc", "Noto Serif CJK JP, Noto Serif CJK KR, Noto Serif CJK SC, Noto Serif CJK TC, Noto Serif CJK HK", "永龘かア한A", "😀א"},
+	{"wqy-zenhei.ttc", "WenQuanYi Zen Hei, WenQuanYi Zen Hei Mono, WenQuanYi Zen Hei Sharp", "永かア한A", "😀"}, // whose tables lie off their boundaries
+	{"DroidSansFallbackFull.ttf", "Droid Sans Fallback", "永かア", "😀A한"},
+	{"ipag.ttf", "IPAGothic", "永かアA", "한"},
+	{"unifont.otf", "Unifont", "永かア한A", "😀"},
+	{"DejaVuSans.ttf", "DejaVu Sans", "A😀א", "永"},
+	{"DejaVuSansMono.ttf", "DejaVu Sans Mono", "Aﺕ", "永א"},
+	{"FreeSerif.ttf", "FreeSerif", "Aאक", "永"},
+	{"JetBrainsMono-LightItalic.ttf", "JetBrains Mono", "Aé", "永"},
+	{"NotoSansMono-Regular.ttf", "Noto Sans Mono", "A", "永"},
+	{"NotoSansHebrew-Regular.ttf", "Noto Sans Hebrew", "א", "永"},
+	{"Symbola_hint.ttf", "Symbola", "A😀👍𝄞", "永"},
+	{"NotoColorEmoji.ttf", "Noto Color Emoji", "", ""},
+}
+
 // system is a file of the system's fonts, by its name under the directories Linux and FreeBSD
 // keep them in, nil where it has none
 func system(name string) []byte {
@@ -138,19 +158,25 @@ func lettered(more map[string][]byte) map[string][]byte {
 	return tables
 }
 
-// everyFace is Go's faces, the small ones, and those of the system's that the tests know of
+// everyFace is every face the tests know of: Go's, small ones, and those of the system's desktop
 func everyFace(t testing.TB) (all []*Face) {
 	twice := []byte{zero, hmoveto, zero - 107, callsubr, zero + 50, hmoveto, zero - 107, callsubr, endchar}
 	files := append(slices.Clone(goFonts), join(lettered(nil), 0), squared(0, false, twice), squared(3, false, twice),
 		join(lettered(map[string][]byte{"GPOS": standing(markToBase, 3, 1, [2]int{300, 1200}, [2]int{800, 1500})}), 0))
-	for _, name := range [...]string{"NotoSansCJK-Regular.ttc", "DroidSansFallbackFull.ttf", "wqy-zenhei.ttc", "DejaVuSansMono.ttf", "FreeSerif.ttf"} {
-		if file := system(name); file != nil {
+	for _, font := range desktop {
+		if file := system(font.file); file != nil && font.draws != "" {
 			files = append(files, file)
-			t.Log("with the system's", name)
+			t.Log("with the system's", font.file)
 		}
 	}
 	for _, file := range files {
-		all = append(all, open(t, file, 0))
+		names, err := Names(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range names {
+			all = append(all, open(t, file, i))
+		}
 	}
 	return all
 }
@@ -493,41 +519,36 @@ func TestWhatIsNoMarkIsLaidBesideALetterOrRefused(t *testing.T) {
 	}
 }
 
-// What fonts of a Linux desktop open as and draw, where the system has them
+// What fonts of a Linux desktop open as, are called and draw, where the system has them
 func TestFontsOfTheSystem(t *testing.T) {
-	for _, c := range []struct {
-		name         string
-		faces        int
-		draws, lacks string
-	}{
-		{"NotoSansCJK-Regular.ttc", 10, "永龘かア한A", "😀א"},
-		{"NotoSerifCJK-Bold.ttc", 5, "永龘かア한A", "😀א"},
-		{"wqy-zenhei.ttc", 3, "永かア한A", "😀"}, // whose tables lie off their boundaries
-		{"DroidSansFallbackFull.ttf", 1, "永かア", "😀A한"},
-		{"ipag.ttf", 1, "永かアA", "한"},
-		{"unifont.otf", 1, "永かア한A", "😀"},
-		{"DejaVuSans.ttf", 1, "A😀א", "永"},
-		{"DejaVuSansMono.ttf", 1, "Aﺕ", "永א"},
-		{"FreeSerif.ttf", 1, "Aאक", "永"},
-		{"NotoSansMono-Regular.ttf", 1, "A", "永"},
-		{"Symbola_hint.ttf", 1, "A😀👍𝄞", "永"},
-		{"NotoColorEmoji.ttf", 0, "", ""},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			file := system(c.name)
+	for _, c := range desktop {
+		t.Run(c.file, func(t *testing.T) {
+			file := system(c.file)
 			if file == nil {
 				t.Skip("the system has none")
 			}
-			for index := range c.faces {
-				face := open(t, file, index)
+			names, err := Names(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var called []string
+			for i, name := range names {
+				called = append(called, name.Family[0])
+				if c.draws == "" {
+					if face, err := Open(file, i); face != nil || err == nil {
+						t.Errorf("face %d opens", i)
+					}
+					continue
+				}
+				face := open(t, file, i)
 				for _, r := range c.draws + c.lacks {
 					if drawn := cells[5].draw(face, r) != nil; drawn != strings.ContainsRune(c.draws, r) {
-						t.Errorf("face %d: %c is drawn: %v", index, r, drawn)
+						t.Errorf("face %d: %c is drawn: %v", i, r, drawn)
 					}
 				}
 			}
-			if face, err := Open(file, c.faces); face != nil || err == nil {
-				t.Errorf("a face %d opens", c.faces)
+			if got := strings.Join(called, ", "); got != c.faces {
+				t.Errorf("its faces are %s, want %s", got, c.faces)
 			}
 		})
 	}
@@ -540,11 +561,21 @@ func allocated() uint64 {
 	return all[0].Value.Uint64()
 }
 
-// bounded opens any bytes as a font's and draws with it, and holds both calls to what they may do
+// bounded has every call made of any bytes, and holds each to what it may do and to the others
 func bounded(t testing.TB, file []byte, index int, runes []rune, c cell) (face *Face, drawn bool) {
 	t.Helper()
 	from, start := allocated(), time.Now()
+	names, unnamed := Names(file)
+	if got := allocated() - from; got > 4<<20+uint64(4*len(file)) {
+		t.Errorf("Names allocates %d bytes over a file of %d", got, len(file))
+	}
+	from = allocated()
 	face, err := Open(file, index)
+	switch none := err != nil && strings.Contains(err.Error(), "no face"); {
+	case unnamed == errMost: // of names that Open does not read
+	case unnamed == nil && none != (index >= len(names)), unnamed != nil && (err == nil || err.Error() != unnamed.Error()):
+		t.Errorf("Names has %d faces, %v, and Open says of face %d %v", len(names), unnamed, index, err)
+	}
 	if (face == nil) != (err != nil) {
 		t.Fatalf("Open gives %v and %v", face, err)
 	}
@@ -638,7 +669,8 @@ func FuzzAnyBytesAreAFaceOrAnError(f *testing.F) {
 		add(file)
 	}
 	small := [][]byte{squared(0, true, []byte{zero, hmoveto, zero - 107, callgsubr, endchar}), squared(3, false, []byte{zero, hmoveto, zero - 107, callsubr, endchar}),
-		join(lettered(map[string][]byte{"GPOS": standing(markToBase, 3, 2, [2]int{300, 1200}, [2]int{800, 1500})}), 0)}
+		join(lettered(map[string][]byte{"GPOS": standing(markToBase, 3, 2, [2]int{300, 1200}, [2]int{800, 1500}),
+			"name": called(record{1, 0, 0, 1, "Caf\x8e"}, record{3, 1, english, 16, "Café"}, record{3, 1, japanese, 17, "細"})}), 0)}
 	add(collection(small...))
 	for _, file := range small {
 		add(file)
@@ -729,6 +761,20 @@ func BenchmarkOpen(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				Open(file, 0)
+			}
+		})
+	}
+}
+
+// Ten faces in the first file, and one in the other
+func BenchmarkNames(b *testing.B) {
+	for _, k := range kinds {
+		b.Run(k.kind, func(b *testing.B) {
+			ofSystem(b, k.name, 0)
+			file := system(k.name)
+			b.ReportAllocs()
+			for b.Loop() {
+				Names(file)
 			}
 		})
 	}

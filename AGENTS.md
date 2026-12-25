@@ -17,7 +17,8 @@ runes drawn with it. [doc/todo.md](doc/todo.md) says what is owed.
 
 - The module imports the standard library, `golang.org/x/image` and `golang.org/x/text`
   alone, and x/image brings `golang.org/x/sys`. Of x/image the engine takes `font/sfnt`
-  and `vector`, and of x/text `unicode/norm`, for the runes that are one: nothing else.
+  and `vector`, and of x/text `unicode/norm`, for the runes that are one, and
+  `encoding/charmap`, for the names in the Mac's Roman: nothing else.
 - sfnt sees a file through `reader.go` alone, which bounds what it does: a new call of
   sfnt's is made within `left`, and a new version of x/image is held to the count there.
 - Bytes come in and bytes go out: the caller reads the file and owns the mask, and

@@ -41,4 +41,7 @@ func TestAMappedFileCutShortIsNoCrash(t *testing.T) {
 	if face, err := Open(file, 0); face != nil || err == nil {
 		t.Error("a file that is gone opens")
 	}
+	if names, err := Names(file); names != nil || err == nil {
+		t.Error("a file that is gone is named")
+	}
 }

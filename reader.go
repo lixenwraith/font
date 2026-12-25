@@ -11,6 +11,9 @@ import (
 // an eighth of that, and as much as reading the file once.
 const most = 1 << 15
 
+// tablesMost is how many tables of a face are read, as many as sfnt takes
+const tablesMost = 256
+
 var (
 	errMost   = errors.New("font: it takes more to read than a font does")
 	errBroken = errors.New("font: a broken file")
@@ -45,26 +48,48 @@ type charstring struct {
 	found   bool
 }
 
-func newReader(file []byte, index int) (*reader, error) {
-	at, faces := 0, 1
+// faces is where in a file each of its faces has the directory of its tables, four bytes each
+func faces(file []byte) ([]byte, error) {
 	switch u32(file, 0) {
 	case 0x00010000, 0x4f54544f, 0x74727565: // TrueType, "OTTO" and "true"
+		return make([]byte, 4), nil // at its start
 	case 0x74746366: // "ttcf"
-		at, faces = u32(file, 12+4*index), u32(file, 8)
-	default:
-		return nil, errors.New("font: no TrueType or OpenType file")
+		places, n := after(file, 12), u32(file, 8)
+		if n < 0 || n > len(places)/4 {
+			return nil, errBroken
+		}
+		return places[:4*n], nil
 	}
-	if index < 0 || index >= faces {
-		return nil, fmt.Errorf("font: no face %d in a file of %d", index, faces)
-	}
-	found := map[string][]byte{}
-	for i := range min(u16(file, at+4), 256) { // the most sfnt takes
+	return nil, errors.New("font: no TrueType or OpenType file")
+}
+
+// directory is the tables of the face at a place in the file, by their tags, and whether every
+// one that it lists is in the file
+func directory(file []byte, at int) (found map[string][]byte, whole bool) {
+	found, whole = map[string][]byte{}, true
+	for i := range min(u16(file, at+4), tablesMost) {
 		entry := after(file, at+12+16*i)
 		t, n := after(file, u32(entry, 8)), u32(entry, 12)
 		if len(entry) < 16 || n < 0 || n > len(t) {
-			return nil, errBroken
+			whole = false
+			continue
 		}
 		found[string(entry[:4])] = t[:n]
+	}
+	return found, whole
+}
+
+func newReader(file []byte, index int) (*reader, error) {
+	places, err := faces(file)
+	if err != nil {
+		return nil, err
+	}
+	if n := len(places) / 4; index < 0 || index >= n {
+		return nil, fmt.Errorf("font: no face %d in a file of %d", index, n)
+	}
+	found, whole := directory(file, u32(places, 4*index))
+	if !whole {
+		return nil, errBroken
 	}
 	// One table is both of those sfnt will not go without: version 3 of each, all else 0
 	spare := make([]byte, 96)
