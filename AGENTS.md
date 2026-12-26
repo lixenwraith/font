@@ -15,8 +15,12 @@ runes drawn with it. [doc/todo.md](doc/todo.md) says what is owed.
 
 ## Scope
 
-- The module imports the standard library alone. `golang.org/x/image` comes with
-  the engine, for the engine and nothing else.
+- The module imports the standard library, `golang.org/x/image` and `golang.org/x/text`
+  alone, and x/image brings `golang.org/x/sys`. Of x/image the engine takes `font/sfnt`
+  and `vector`, and of x/text `unicode/norm`, for the runes that are one, and
+  `encoding/charmap`, for the names in the Mac's Roman: nothing else.
+- sfnt sees a file through `reader.go` alone, which bounds what it does: a new call of
+  sfnt's is made within `left`, and a new version of x/image is held to the count there.
 - Bytes come in and bytes go out: the caller reads the file and owns the mask, and
   the module opens no file, reaches no device and knows no terminal.
 - `Face` is lixenwraith/terminal's `glyph.Face`, which neither module imports from
@@ -25,4 +29,6 @@ runes drawn with it. [doc/todo.md](doc/todo.md) says what is owed.
 ## Gates
 
 `go build ./...`, `go vet ./...`, `gofmt -l` on changed files and `go test ./...`.
-The repository has no CI: the gates are the only check.
+The repository has no CI: the gates are the only check. A change to what reads a file
+runs the fuzz target a minute: `go test -run '^$' -fuzz Fuzz -fuzztime=1m
+-fuzzminimizetime=1x`.

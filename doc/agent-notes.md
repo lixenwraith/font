@@ -5,21 +5,41 @@ techniques, a bullet each. Delete a note the code has since made impossible.
 
 ## x/image, v0.49.0
 
-- `vector`'s `Draw` writes nothing, and says nothing, into a mask a byte short of its
-  box: cut the caller's to `mask[:width*height]` first.
-- `sfnt` takes an `io.ReaderAt` too, and refuses good files through it (Noto Sans's
-  regular, with `EOF`): parse the bytes.
-- A glyph may have ink and no advance (Symbola's U+1D11E): centered by its advance, half
-  of it lies left of the cell.
-- `sfnt`'s `Metrics` has the cap and x heights of every DejaVu below 0, as of any face
-  whose `OS/2` table is below version 2: take the H's top from `GlyphBounds`.
-- `PostTable().IsFixedPitch` is false for FreeMono, whose letters are all of one width:
-  compare the advances.
-- `sfnt.Parse` takes no face's number, so a file of one opened by it drops the number
-  asked for: `ParseCollection` reads both kinds, and its `Font` refuses one past the last.
+- `sfnt` refuses good files through an `io.ReaderAt` where it is shown their `GPOS`: it reads the
+  kerning over a buffer it has written since. Shown neither that nor `kern`, as `reader.go` has it,
+  it loads every one of 17.97 million glyphs as it does from the bytes.
+- It panics of a font's kerning and of nil bytes, and with neither shown to it of nothing found:
+  eleven million fuzzed files, with the recovers taken out, found no other.
+- Alone it takes all of a machine's memory for one glyph of an 832-byte file: try a harmful one in
+  it under `ulimit -v`, and a few levels deep.
+- `reader.run` is in step with its charstrings where each return is a look at the byte after the
+  call, to the caller's end. Checked so over 6.8 million glyphs: do it again for a new version.
+- It has neither `OS/2`, `post` nor `name` of the file's: read those from the bytes, as `names.go`
+  does. Every DejaVu's `OS/2` is below version 2, with no cap height: take the H's top from its
+  outline.
+- It links x/text's `encoding/charmap` whole, called or not: 86 KiB of the 390 that alterm grows
+  by, stripped, where `unicode/norm` is 102.
+- `post` says that FreeMono's letters are not of one width, and they are: compare the advances.
+
+## Trying fonts
+
 - `fc-scan --format '%{index} %{fullname[0]}\n' FILE` lists a collection's faces by the
   number `Open` takes, and a variable font's styles from 65536 up, which are no faces.
+- With `%{family}`, `%{style}` and `%{slant}` it is what `Names` is to agree with, as it does over
+  6,636 faces, but for control characters, which `Names` leaves out, and for names in a Mac encoding
+  other than Roman, which `fc-scan` reads as Unicode's. The slant of 25, B612 Mono's among them, is
+  not in `OS/2`, and is known by the style's name.
 - `apt-get download` and `dpkg-deb -x` bring a package's fonts to try with nothing
-  installed.
-- A parser's panic is found by setting each of a table's first bytes to every value in
-  turn: a minute over `GPOS` finds the ones a font read whole never meets.
+  installed. All 534 `fonts-` packages of Ubuntu 24.04 are 4.6 GB, and a test that opens every
+  face of them takes four seconds, one that loads every glyph two minutes.
+- The files that found a bound too low: STIX, whose glyph of 1,130 segments looks at a million
+  bytes; TT2020 Style G, 8,869 points; Harmattan, 1,699 lookups in its `GPOS`; SetoFont's
+  extension, a thousand empty glyphs ahead of the first it draws.
+- A scratch test sees the package's insides with no file of its own in the tree by `go test
+  -overlay`, a JSON file that places it there, and so does a copy of `font.go` whose recovers
+  panic, for a fuzzer to find what they hide.
+- `hb-shape --no-glyph-names --no-clusters --features=-kern`, of `libharfbuzz-bin` and in a UTF-8
+  locale, says where HarfBuzz has a mark: `Face.stand` is to agree wherever `GPOS` has a place, as
+  it does over 1,100 pairs of seven Noto fonts. Where none is, HarfBuzz leaves it past the letter.
+- The fuzzer minimizes a find of 150 KB for a minute, all of its workers idle:
+  `-fuzzminimizetime=1x`.

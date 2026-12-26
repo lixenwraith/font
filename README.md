@@ -9,9 +9,11 @@ wide rune first of all.
 
 ## Status
 
-The calls are here and their engine is not: `Open` refuses every file, with an error
-that says so. The engine will be `golang.org/x/image`'s, behind these calls;
-[doc/todo.md](doc/todo.md) has what it owes.
+It draws by `golang.org/x/image`, whose `font/sfnt` reads the file and whose `vector` fills
+the outlines, with no hinting. Of the 6,641 faces in Ubuntu 24.04's font packages 6,624
+open, and the rest are bitmaps or pictures in colors alone, or broken.
+[Fonts tried](#fonts-tried) has what each kind draws, and [doc/todo.md](doc/todo.md) what
+none does.
 
 ## Install
 
@@ -19,11 +21,14 @@ that says so. The engine will be `golang.org/x/image`'s, behind these calls;
 go get github.com/lixenwraith/font
 ```
 
-Go 1.27.4 or newer. Standard library only, until the engine.
+Go 1.27.4 or newer. It brings `golang.org/x/image`, the engine, and `golang.org/x/text`, by
+which a letter and its mark are known for one rune. A program is 460 KiB larger for it,
+stripped.
 
 ## Use
 
 ```go
+names, err := font.Names(file)  // what each face is called, by the number Open takes
 face, err := font.Open(file, 2) // face 2 of a collection's bytes, counted from 0
 mask := make([]byte, 24*24)     // a wide rune's cell, two columns of 12 by 24 pixels
 drawn := face.Cover(mask, []rune{'字'}, 24, 24, 19)
@@ -33,12 +38,34 @@ drawn := face.Cover(mask, []rune{'字'}, 24, 24, 19)
   collection, `.ttc` or `.otc`: Noto Sans CJK is one of ten faces, which draw a
   character as each region writes it. A number the file has no face for is refused, never
   taken as the first. The face reads its glyphs from the bytes as they are asked for, so
-  they may be a mapped file's and are left as they are.
+  they are left as they are, and best a mapped file's: Noto Sans CJK's 19 MB are open in 1 ms
+  so, and in 8 read whole.
+- `Names` says what a file calls each of its faces: its families, its style, its weight and
+  whether it is italic. To find a face by its name look for that in each `Family`, whose first
+  is in English the one all weights share, "JetBrains Mono" for its Light too; the one that a
+  weight has to itself is behind it, and so are those in other languages. No face is opened, so
+  one that `Open` refuses is named as well.
 - `Cover` lays out all the runes of one cell together, a base and its marks. Each byte
   is a pixel's share, 255 for all of it, rows top first. Letters stand on the line under
   the first `baseline` rows, here 19, so a face lines up with another beside it, and
   what would pass the cell is drawn smaller. It is false, and the mask as it was, where
-  the face does not draw them all. Any goroutine may call it, several at once.
+  the face does not draw them all. Any goroutine may call it, several at once, and one
+  waits for another's glyph.
+- `Has` says whether `Cover` draws a rune by itself, which is so in every cell or in none. An
+  empty glyph is none, and so is the speck that some fonts have for a rune they do not draw.
+- An em is `baseline/0.88` pixels, at which an ideograph's square ends at the cell's top: 21.6
+  here. A glyph wider than the cell by its advance is drawn at the size that fits, so a
+  face of one width is as large in a column as the font it stands beside.
+- Runes that Unicode has one for are drawn as that where the face has it: é, が, or 한 from
+  its three letters. Else a mark stands where the font's `GPOS` table has it. In a font with
+  no place for it it is centered on its letter, clear of a tall one and of other marks, or
+  keeps to the side its outline has it on.
+- A selector or a joiner shows nothing, and is no reason to refuse. What a font joins or
+  moves by its `GSUB` table is refused: an emoji made of two, an Indic vowel sign that goes
+  beside its letter.
+- A glyph that is a picture in colors is drawn in one where the font has an outline for it,
+  and refused where it has none, as is a rune whose glyph is empty and is no space: another
+  face may have it. A variable font is drawn in its default style.
 
 A `*font.Face` is what terminal's `glyph.Font` takes in its `Fallback`, with neither
 module importing the other:
@@ -47,6 +74,61 @@ module importing the other:
 cells := atlas.HackFamily()
 cells.Fallback = []glyph.Face{face} // before a window is opened with it
 ```
+
+## What a call takes
+
+The median of 24 rotated rounds on one core of 2.1 GHz, beside x/image's own load and fill
+of the same glyphs, three thousand ideographs in turn. `Cover` and `Has` allocate nothing.
+
+```
+                              CFF, Noto Sans CJK    TrueType, Droid Sans Fallback
+Cover, a cell of 16 by 16     8.0 µs, alone 7.0     5.5 µs, alone 4.9
+Cover, a cell of 24 by 24     8.9 µs, alone 8.0     6.3 µs, alone 5.5
+Has, a rune it draws          4.6 µs                3.0 µs
+Has, a rune it lacks          32 ns                 28 ns
+Open                          0.48 ms               0.20 ms
+Names                         27 µs, of ten faces   2.6 µs, of one
+kept beside the bytes         634 KB                212 KB
+```
+
+The 385 fonts of a desktop, 269 MB, are mapped and named in 9 ms: `Names` looks at two pages or
+so of each, which is all the disk need read of a file not yet in memory.
+
+A font file may be made to harm: in x/image alone 832 bytes of glyphs made of glyphs take
+all the memory there is. Whatever the bytes every call returns: `Open` and `Names` with an
+answer or an error, `Cover` and `Has` with false where the file is at fault. None panics, and
+none reads or writes past what it was handed. A mapped file cut short under a face is a glyph
+refused.
+
+- `Open` reads no more of a file than its length and a megabyte, and allocates no more than
+  8 MB and eight times the length. The worst file made for it took 6 ms and 10 ns a byte.
+- `Names` allocates no more than 4 MB and four times the length, and refuses what has more of
+  names or of faces. The worst file made for it took 3 ms and 3 ns a byte.
+- `Cover` has x/image make no more than 32,768 points and curves for a cell. The dearest
+  glyph of the 18 million in those packages counts 22,689. The worst made for it took 7 ms
+  in a cell of 24 by 24, 12 the first time, and 5 MB, and a cell of `n` pixels `5n` bytes more.
+
+## Fonts tried
+
+Each of these files, `.ttf` where nothing else is said:
+
+- Noto Sans CJK and Noto Serif CJK, `.ttc` of ten faces and of five, CFF: 44,800 runes, Han,
+  kana and Hangul first of all.
+- WenQuanYi Zen Hei and Micro Hei, `.ttc`: Han, kana and Hangul. Zen Hei's tables lie off the
+  boundaries x/image asks for, as those of AR PL UMing and UKai do, which draw Han and kana.
+- Droid Sans Fallback: Han and kana, and no letter. IPA Gothic, Takao and BIZ UDGothic:
+  Japanese. NanumGothic: Korean, and a fifth of Han. LXGW WenKai: Han and kana.
+- GNU Unifont, `.otf`: the basic plane, in the squares of a bitmap. Its Upper: every emoji.
+- Symbola: every emoji and sign to Unicode 9, in one color. DejaVu Sans: the faces of
+  U+1F600 on, with Hebrew and Arabic. FreeSerif: Hebrew, Arabic, Devanagari and Thai too.
+- Noto Sans Mono, Hebrew, Arabic, Thai and Devanagari: letters, and marks by their `GPOS`
+  tables where HarfBuzz has them.
+- Inter, Cascadia Mono, Ubuntu Sans and fifteen more variable fonts: their default style.
+- STIX, `.otf`: mathematics. TeX Gyre Pagella, `.otf`: 515 of its 1,198 runes, the others
+  being drawn with an operator x/image has not.
+- Amiri Quran Colored, `COLR`: in one color. Noto Color Emoji and EmojiOne, `CBDT`: refused,
+  their glyphs pictures.
+- Terminus and Creep2, `.otb`: refused, having bitmaps and no outline.
 
 ## License
 
