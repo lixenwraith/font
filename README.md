@@ -41,7 +41,7 @@ drawn := face.Cover(mask, []rune{'字'}, 24, 24, 19)
   they are left as they are, and best a mapped file's: Noto Sans CJK's 19 MB are open in 1 ms
   so, and in 8 read whole.
 - `Names` says what a file calls each of its faces: its families, its style, its weight and
-  whether it is italic. To find a face by its name look for that in each `Family`, whose first
+  whether it is italic, and how wide. To find a face by its name look for that in each `Family`, whose first
   is in English the one all weights share, "JetBrains Mono" for its Light too; the one that a
   weight has to itself is behind it, and so are those in other languages. No face is opened, so
   one that `Open` refuses is named as well.
@@ -67,13 +67,28 @@ drawn := face.Cover(mask, []rune{'字'}, 24, 24, 19)
   and refused where it has none, as is a rune whose glyph is empty and is no space: another
   face may have it. A variable font is drawn in its default style.
 
-Package `font/system` opens a file by its path, for a program on Linux, FreeBSD or Windows. The
-root package opens none, and does not link this one:
+### The fonts of a system
+
+Package `font/system` opens a file by its path, or a font by its family's name, on Linux, FreeBSD
+and Windows. The root package opens no file, and does not link this one:
 
 ```go
 face, err := system.OpenFile("/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", 2)
+face, err = system.System().Named("Noto Sans CJK SC")
 ```
 
+- `System` is the fonts of these directories and of all under them, in this order:
+  - on Linux and FreeBSD `fonts` in `$XDG_DATA_HOME`, or in `~/.local/share`, then `~/.fonts`, then
+    `fonts` in each of `$XDG_DATA_DIRS`, in `/usr/local/share` and in `/usr/share`;
+  - on Windows `%LOCALAPPDATA%\Microsoft\Windows\Fonts` and `%WINDIR%\Fonts`.
+- A directory that only fontconfig's `fonts.conf` names is not among them: `Under` takes any others.
+- `Named` takes any name that `Names` has for the family, in whatever case, with its spaces and
+  hyphens or without. Of a family's faces it opens the upright one nearest a regular weight, then
+  the one nearest a normal width, then the first by its path.
+- The first call that looks for a font looks through every file, and none after it does. Nothing is
+  kept on the disk. A font installed since is found by the next `System`.
+- A file that is broken, or no font, is passed over, as is a directory that cannot be read. Links are
+  followed, to each directory once.
 - The file is mapped and not read, where the system maps it. Of Noto Sans CJK's 19 MB a program
   that drew a thousand ideographs has 6.5 MB in memory, and 23.8 with the file read whole.
 - It is let go as the face is. A file cut short under its face is glyphs refused, and one that a

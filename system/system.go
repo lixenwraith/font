@@ -14,7 +14,10 @@ import (
 
 // Face is a font.Face of a file. Its glyphs are read from the file as they are asked for, and the
 // file is let go once the face is.
-type Face struct{ *font.Face }
+type Face struct {
+	*font.Face
+	path string
+}
 
 // fileMost is the most bytes a font file may have: no collection comes near it
 const fileMost = 1 << 30
@@ -33,34 +36,44 @@ func OpenFile(path string, index int) (*Face, error) {
 		return nil, err
 	}
 	runtime.AddCleanup(opened, func(free func()) { free() }, free)
-	return &Face{opened}, nil
+	return &Face{opened, path}, nil
 }
 
 // mapped is a file's bytes until they are freed: mapped, or read where the system maps none
 func mapped(path string) (file []byte, free func(), err error) {
-	if err := regular(os.Stat(path)); err != nil {
-		return nil, nil, err
-	}
-	f, err := os.Open(path)
+	f, size, err := regular(path)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer f.Close()
-	info, err := f.Stat()
-	if err := regular(info, err); err != nil {
-		return nil, nil, err
-	}
-	if file, free = mapFile(f, int(info.Size())); file != nil {
+	if file, free = mapFile(f, size); file != nil {
 		return file, free, nil
 	}
-	file, err = io.ReadAll(io.LimitReader(f, info.Size()))
+	file, err = io.ReadAll(io.LimitReader(f, int64(size)))
 	return file, func() {}, err
 }
 
-// regular refuses what is no file a font may be in
-func regular(info fs.FileInfo, err error) error {
-	if err == nil && (!info.Mode().IsRegular() || info.Size() > fileMost) {
-		return errors.New("font: no font file")
+// regular opens a file a font may be in
+func regular(path string) (f *os.File, size int, err error) {
+	is := func(info fs.FileInfo, err error) error {
+		if err == nil && (!info.Mode().IsRegular() || info.Size() > fileMost) {
+			return errors.New("font: no font file")
+		}
+		size = 0
+		if err == nil {
+			size = int(info.Size())
+		}
+		return err
 	}
-	return err
+	if err := is(os.Stat(path)); err != nil { // ahead of opening a pipe, which waits for its other end
+		return nil, 0, err
+	}
+	if f, err = os.Open(path); err != nil {
+		return nil, 0, err
+	}
+	if err := is(f.Stat()); err != nil {
+		f.Close()
+		return nil, 0, err
+	}
+	return f, size, nil
 }

@@ -34,5 +34,5 @@ runes drawn with it. [doc/todo.md](doc/todo.md) says what is owed.
 `go build ./...`, `go vet ./...`, `gofmt -l` on changed files, `go test ./...`, and
 `go vet ./...` with `GOOS=freebsd`, `GOOS=windows` and `GOOS=js GOARCH=wasm`.
 The repository has no CI: the gates are the only check. A change to what reads a file
-runs the fuzz target a minute: `go test -run '^$' -fuzz Fuzz -fuzztime=1m
--fuzzminimizetime=1x`.
+runs the fuzz target of its package a minute: `go test -run '^$' -fuzz Fuzz -fuzztime=1m
+-fuzzminimizetime=1x`, or that with `./system` behind it.

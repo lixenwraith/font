@@ -19,6 +19,7 @@ type Name struct {
 	Family []string
 	Style  string // name 17, or else 2, in English where the file has it so: "Light Italic"
 	Weight int    // 400 for a regular, 700 for a bold
+	Width  int    // 5 for a normal one, down to 1 for a condensed and up to 9 for an expanded
 	Italic bool   // or oblique
 }
 
@@ -90,10 +91,10 @@ func named(file []byte, at int, left *int) (n Name) {
 	}
 	n.Style = cmp.Or(styles[:]...)
 	if os2 := found["OS/2"]; len(os2) >= 64 {
-		n.Weight, n.Italic = u16(os2, 4), u16(os2, 62)&(1|1<<9) != 0
+		n.Weight, n.Width, n.Italic = u16(os2, 4), u16(os2, 6), u16(os2, 62)&(1|1<<9) != 0
 	} else {
 		mac := u16(found["head"], 44)
-		n.Weight, n.Italic = 400+300*(mac&1), mac&2 != 0
+		n.Weight, n.Width, n.Italic = 400+300*(mac&1), 5, mac&2 != 0
 	}
 	// Some say it nowhere else, as those of B612 Mono
 	n.Italic = n.Italic || strings.Contains(n.Style, "Italic") || strings.Contains(n.Style, "Oblique")

@@ -41,8 +41,8 @@ func called(records ...record) []byte {
 func TestNamesAreOfTheFacesOpenTakes(t *testing.T) {
 	pictures := map[string][]byte{"CBDT": words(3), "name": called(record{3, 1, english, 1, "Pictures"})}
 	file := collection(goregular.TTF, join(pictures, 0), gomonobolditalic.TTF, join(lettered(nil), 0))
-	want := []Name{{[]string{"Go"}, "Regular", 400, false}, {[]string{"Pictures"}, "", 400, false},
-		{[]string{"Go Mono"}, "Bold Italic", 600, true}, {Weight: 400}} // the last a file that says nothing
+	want := []Name{{[]string{"Go"}, "Regular", 400, 5, false}, {[]string{"Pictures"}, "", 400, 5, false},
+		{[]string{"Go Mono"}, "Bold Italic", 600, 5, true}, {Weight: 400, Width: 5}} // the last a file that says nothing
 	names, err := Names(file)
 	if err != nil || !reflect.DeepEqual(names, want) {
 		t.Fatalf("its faces are %+v, %v, want %+v", names, err, want)
@@ -84,10 +84,10 @@ func TestAFamilyIsFirstTheOneAllItsWeightsShare(t *testing.T) {
 }
 
 // By its OS/2 table, or its head table where it has none, and slanted where its style is called so
-func TestAFaceIsAsHeavyAndSlantedAsItsFileSays(t *testing.T) {
-	os2 := func(weight, selection int) []byte {
+func TestAFaceIsAsHeavyWideAndSlantedAsItsFileSays(t *testing.T) {
+	os2 := func(weight, width, selection int) []byte {
 		b := make([]byte, 78)
-		copy(b[4:], words(weight))
+		copy(b[4:], words(weight, width))
 		copy(b[62:], words(selection))
 		return b
 	}
@@ -96,15 +96,16 @@ func TestAFaceIsAsHeavyAndSlantedAsItsFileSays(t *testing.T) {
 		mac    int
 		style  string
 		weight int
+		width  int
 		italic bool
 	}{
-		{os2(300, 0), 0, "", 300, false}, {os2(700, 1), 0, "", 700, true}, {os2(400, 1<<9), 0, "", 400, true}, {os2(400, 0), 3, "", 400, false},
-		{os2(400, 0), 0, "Bold Italic", 400, true}, {os2(400, 0), 0, "Oblique", 400, true}, {nil, 0, "", 400, false}, {nil, 3, "", 700, true},
+		{os2(300, 3, 0), 0, "", 300, 3, false}, {os2(700, 5, 1), 0, "", 700, 5, true}, {os2(400, 7, 1<<9), 0, "", 400, 7, true}, {os2(400, 5, 0), 3, "", 400, 5, false},
+		{os2(400, 5, 0), 0, "Bold Italic", 400, 5, true}, {os2(400, 5, 0), 0, "Oblique", 400, 5, true}, {nil, 0, "", 400, 5, false}, {nil, 3, "", 700, 5, true},
 	} {
 		tables := lettered(map[string][]byte{"OS/2": c.os2, "name": called(record{3, 1, english, 2, c.style})})
 		copy(tables["head"][44:], words(c.mac))
 		names, err := Names(join(tables, 0))
-		if err != nil || names[0].Weight != c.weight || names[0].Italic != c.italic {
+		if err != nil || names[0].Weight != c.weight || names[0].Width != c.width || names[0].Italic != c.italic {
 			t.Errorf("%+v is %+v, %v", c, names, err)
 		}
 	}
@@ -117,7 +118,7 @@ func TestTheStylesOfAVariableFontAreNoFaces(t *testing.T) {
 		record{3, 1, english, 1, "Varied"}, record{3, 1, english, 2, "Regular"}, record{3, 1, english, 256, "Weight"},
 		record{3, 1, english, 257, "Thin"}, record{3, 1, english, 258, "Black"},
 	)}), 0))
-	if want := []Name{{[]string{"Varied"}, "Regular", 400, false}}; err != nil || !reflect.DeepEqual(names, want) {
+	if want := []Name{{[]string{"Varied"}, "Regular", 400, 5, false}}; err != nil || !reflect.DeepEqual(names, want) {
 		t.Errorf("its faces are %+v, %v, want %+v", names, err, want)
 	}
 }
