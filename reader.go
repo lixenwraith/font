@@ -79,6 +79,11 @@ func directory(file []byte, at int) (found map[string][]byte, whole bool) {
 	return found, whole
 }
 
+// colored is whether some glyphs of a face are pictures in colors
+func colored(found map[string][]byte) bool {
+	return found["CBDT"] != nil || found["COLR"] != nil || found["SVG "] != nil || found["sbix"] != nil
+}
+
 func newReader(file []byte, index int) (*reader, error) {
 	places, err := faces(file)
 	if err != nil {
@@ -97,7 +102,7 @@ func newReader(file []byte, index int) (*reader, error) {
 	found["OS/2"], found["post"] = spare, spare
 
 	r := &reader{marks: found["GPOS"], cff: len(found["CFF "]) > 0, left: most>>3 + len(file)>>8,
-		colors: found["CBDT"] != nil || found["COLR"] != nil || found["SVG "] != nil || found["sbix"] != nil}
+		colors: colored(found)}
 	version, outlines := uint32(0x00010000), "glyf"
 	names := []string{"OS/2", "cmap", "glyf", "head", "hhea", "hmtx", "loca", "maxp", "post"}
 	switch {

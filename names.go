@@ -21,6 +21,11 @@ type Name struct {
 	Weight int    // 400 for a regular, 700 for a bold
 	Width  int    // 5 for a normal one, down to 1 for a condensed and up to 9 for an expanded
 	Italic bool   // or oblique
+	Fixed  bool   // its letters are all as wide, by its own word
+	Sans   bool   // and have no serifs, by the same
+
+	Outlines bool // it has a table of them, without which Open refuses it
+	Colors   bool // some of its glyphs are pictures in colors
 }
 
 // Names is what a font file says of its faces, the i-th being the one Open takes by i. It opens
@@ -96,6 +101,12 @@ func named(file []byte, at int, left *int) (n Name) {
 		mac := u16(found["head"], 44)
 		n.Weight, n.Width, n.Italic = 400+300*(mac&1), 5, mac&2 != 0
 	}
+	if os2 := found["OS/2"]; len(os2) >= 42 { // by what PANOSE, or else IBM, has for a face's kind
+		n.Sans = os2[32] == 2 && 11 <= os2[33] && os2[33] <= 15 || os2[30] == 8
+	}
+	n.Fixed = u32(found["post"], 12) != 0
+	n.Outlines = found["glyf"] != nil || found["CFF "] != nil
+	n.Colors = colored(found)
 	// Some say it nowhere else, as those of B612 Mono
 	n.Italic = n.Italic || strings.Contains(n.Style, "Italic") || strings.Contains(n.Style, "Oblique")
 	return n

@@ -29,6 +29,7 @@ stripped.
 
 ```go
 names, err := font.Names(file)  // what each face is called, by the number Open takes
+runes, err := font.Runes(file)  // and what runes it has, in ranges
 face, err := font.Open(file, 2) // face 2 of a collection's bytes, counted from 0
 mask := make([]byte, 24*24)     // a wide rune's cell, two columns of 12 by 24 pixels
 drawn := face.Cover(mask, []rune{'字'}, 24, 24, 19)
@@ -43,8 +44,11 @@ drawn := face.Cover(mask, []rune{'字'}, 24, 24, 19)
 - `Names` says what a file calls each of its faces: its families, its style, its weight and
   whether it is italic, and how wide. To find a face by its name look for that in each `Family`, whose first
   is in English the one all weights share, "JetBrains Mono" for its Light too; the one that a
-  weight has to itself is behind it, and so are those in other languages. No face is opened, so
-  one that `Open` refuses is named as well.
+  weight has to itself is behind it, and so are those in other languages. It says too whether the
+  letters are of one width and without serifs, and whether there are outlines, or pictures in
+  colors. No face is opened, so one that `Open` refuses is named as well.
+- `Runes` says what runes a face has a glyph for, by which one is found among many: it may still be
+  an empty one, which `Has` tells once the face is open.
 - `Cover` lays out all the runes of one cell together, a base and its marks. Each byte
   is a pixel's share, 255 for all of it, rows top first. Letters stand on the line under
   the first `baseline` rows, here 19, so a face lines up with another beside it, and
@@ -69,12 +73,14 @@ drawn := face.Cover(mask, []rune{'字'}, 24, 24, 19)
 
 ### The fonts of a system
 
-Package `font/system` opens a file by its path, or a font by its family's name, on Linux, FreeBSD
-and Windows. The root package opens no file, and does not link this one:
+Package `font/system` opens a file by its path, a font by its family's name or one that has a rune,
+on Linux, FreeBSD and Windows. The root package opens no file, and does not link this one:
 
 ```go
 face, err := system.OpenFile("/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", 2)
-face, err = system.System().Named("Noto Sans CJK SC")
+fonts := system.System()
+face, err = fonts.Named("Noto Sans CJK SC")
+face = fonts.Drawing('字') // nil for a rune that no font there draws
 ```
 
 - `System` is the fonts of these directories and of all under them, in this order:
@@ -84,16 +90,47 @@ face, err = system.System().Named("Noto Sans CJK SC")
 - A directory that only fontconfig's `fonts.conf` names is not among them: `Under` takes any others.
 - `Named` takes any name that `Names` has for the family, in whatever case, with its spaces and
   hyphens or without. Of a family's faces it opens the upright one nearest a regular weight, then
-  the one nearest a normal width, then the first by its path.
-- The first call that looks for a font looks through every file, and none after it does. Nothing is
-  kept on the disk. A font installed since is found by the next `System`.
-- A file that is broken, or no font, is passed over, as is a directory that cannot be read. Links are
-  followed, to each directory once.
-- The file is mapped and not read, where the system maps it. Of Noto Sans CJK's 19 MB a program
-  that drew a thousand ideographs has 6.5 MB in memory, and 23.8 with the file read whole.
-- It is let go as the face is. A file cut short under its face is glyphs refused, and one that a
-  package's update puts in its place is a new one: the face goes on with what it had.
-- A pipe, a device and what is larger than 1 GiB are refused.
+  the one nearest a normal width.
+- `Drawing` finds a font for a cell's runes by the fonts that are there alone, not by the locale nor by
+  what was asked before, so a machine gives the same each time:
+  1. A private rune, as an icon is, comes from a font that calls itself a Nerd Font, or whose name
+     ends in NF, NFM or NFP. Others have other pictures there.
+  2. Of the fonts that have the rune, those with at least three quarters as many of the runes beside it
+     as the best of them are ahead: beside one of East Asia's lie all of those, beside another its
+     block of 256. So one font draws a line, and Noto Sans CJK all of Chinese, Japanese and Korean, in
+     its first face, whose forms are Japanese. `Named` has the others.
+  3. Then one with no pictures in colors, upright, nearest a regular weight, then a normal width, with
+     letters of one width, without serifs, and the first by its directory and its path. Unifont is
+     the last of all.
+- A file is mapped and not read, where the system maps it. Of Noto Sans CJK's 19 MB a program that
+  drew a thousand ideographs has 6.5 MB in memory, and 23.8 with the file read whole. It is let go
+  as its face is. One cut short under its face is glyphs refused, and one that a package's update
+  puts in its place is a new one: the face goes on with what it had.
+- What is broken, no font, no regular file or larger than 1 GiB is passed over, as is a directory that
+  cannot be read. Links are followed, to each directory once.
+
+Who draws frames waits for no disk, and has the fonts as one face:
+
+```go
+face := fonts.Later(func() { ... }, first...) // what is to be called once more is drawn
+```
+
+Its `Cover` is false at once for a rune whose font is not at hand. A goroutine finds that, reads its file
+once through, so that no glyph of it waits for the disk later, and calls the function given, for the
+caller to ask again. A rune whose font is there is drawn as it is asked for. The faces of `first` are
+asked ahead of all others. Nothing is looked for ahead of the first rune.
+
+The first call that looks for a font looks through every file, by reads of the few tables that say what is
+in it, and none after it does. Nothing is kept on the disk, and a font installed since is found by the
+next `System`. On four cores of 2.1 GHz:
+
+```
+                                        400 fonts   1,000   2,200
+the search                                  15 ms   19 ms   29 ms
+with none of them in the system's cache    140 ms  340 ms  690 ms
+kept in memory                             0.8 MB  1.8 MB  3.9 MB
+the font of one more rune, an ideograph    0.8 µs  1.5 µs  4.2 µs
+```
 
 A `*font.Face`, or a `*system.Face`, is what terminal's `glyph.Font` takes in its `Fallback`, with neither
 module importing the other:
@@ -116,6 +153,7 @@ Has, a rune it draws          4.6 µs                3.0 µs
 Has, a rune it lacks          32 ns                 28 ns
 Open                          0.48 ms               0.20 ms
 Names                         27 µs, of ten faces   2.6 µs, of one
+Runes                         0.84 ms, of ten       3.7 µs
 kept beside the bytes         634 KB                212 KB
 ```
 
@@ -130,8 +168,8 @@ refused.
 
 - `Open` reads no more of a file than its length and a megabyte, and allocates no more than
   8 MB and eight times the length. The worst file made for it took 6 ms and 10 ns a byte.
-- `Names` allocates no more than 4 MB and four times the length, and refuses what has more of
-  names or of faces. The worst file made for it took 3 ms and 3 ns a byte.
+- `Names` and `Runes` allocate no more than 4 MB and four times the length each, and refuse what has
+  more of names, of ranges or of faces. The worst file made for it took 3 ms and 3 ns a byte.
 - `Cover` has x/image make no more than 32,768 points and curves for a cell. The dearest
   glyph of the 18 million in those packages counts 22,689. The worst made for it took 7 ms
   in a cell of 24 by 24, 12 the first time, and 5 MB, and a cell of `n` pixels `5n` bytes more.

@@ -20,20 +20,29 @@ import (
 // Fonts is the fonts under some directories, looked for as the first of them is asked for and not
 // again: one installed since is not among them. Any goroutine may call it, several at once.
 type Fonts struct {
-	dirs  []string
-	once  sync.Once
-	faces []*installed // by the order of dirs, the paths under each and the numbers in a file
+	dirs   []string
+	once   sync.Once
+	looked atomic.Bool
+	faces  []*installed // as Drawing asks them, and of two alike by dirs, by the path and by the number in a file
+	mu     sync.Mutex
+	blocks map[rune][]*installed // those that have a rune of a block of 256, once one of it was asked for
 }
 
 // installed is a face of a file that is there
 type installed struct {
 	font.Name
-	path   string
+	file   *file
 	index  int
-	called []string // its families, folded
+	called []string  // its families, folded
+	runes  [][2]rune // what it has, in ranges
+	wide   int       // how many of those are runes of East Asia's
+	icons  bool      // it is a Nerd Font, whose private runes are icons
+	coarse bool      // its glyphs are of a bitmap's squares
+
 	once   sync.Once
 	face   *Face // once opened
 	err    error // or why it is not
+	opened atomic.Bool
 }
 
 // System is the fonts of the directories the system has them in, the user's own ahead of those of the
@@ -42,7 +51,9 @@ type installed struct {
 func System() *Fonts { return Under(dirs()...) }
 
 // Under is the fonts of directories and of all that lie under them, whose links it follows
-func Under(dirs ...string) *Fonts { return &Fonts{dirs: dirs} }
+func Under(dirs ...string) *Fonts {
+	return &Fonts{dirs: dirs, blocks: map[rune][]*installed{}}
+}
 
 // Named is the face of a family that is nearest to a regular one: upright ahead of italic, then by its
 // weight, then by its width. The name is any that font.Names has for the family, in whatever case,
@@ -98,7 +109,10 @@ func folded(name string) string {
 }
 
 func (i *installed) open() (*Face, error) {
-	i.once.Do(func() { i.face, i.err = OpenFile(i.path, i.index) })
+	i.once.Do(func() {
+		i.face, i.err = i.file.open(i.index)
+		i.opened.Store(true)
+	})
 	return i.face, i.err
 }
 
@@ -120,21 +134,31 @@ func (f *Fonts) look() {
 		}
 		looked.Wait()
 		f.faces = slices.Concat(all...)
+		slices.SortStableFunc(f.faces, (*installed).before)
+		f.looked.Store(true)
 	})
 }
 
 // faces are those of a file, which buf has room for
 func faces(path string, buf *[]byte) (all []*installed) {
-	f, _, err := regular(path)
+	f, size, err := regular(path)
 	if err != nil {
 		return nil
 	}
 	defer f.Close()
-	*buf = described(f, *buf)
+	*buf = described(f, size, *buf)
 	names, _ := font.Names(*buf)
+	runes, _ := font.Runes(*buf)
+	from := &file{path: path}
 	for index, name := range names {
-		i := &installed{Name: name, path: path, index: index}
+		i := &installed{Name: name, file: from, index: index}
+		if index < len(runes) {
+			i.runes, i.wide = runes[index], wide(runes[index])
+		}
 		for _, family := range name.Family {
+			last := family[strings.LastIndexByte(family, ' ')+1:]
+			i.icons = i.icons || strings.Contains(family, "Nerd Font") || last == "NF" || last == "NFM" || last == "NFP"
+			i.coarse = i.coarse || strings.HasPrefix(family, "Unifont")
 			i.called = append(i.called, folded(family))
 		}
 		i.Family, i.Style = nil, ""
@@ -146,10 +170,10 @@ func faces(path string, buf *[]byte) (all []*installed) {
 // describing are the tables that say what a face is and what it has
 var describing = []string{"OS/2", "cmap", "head", "name", "post"}
 
-// described is a font file of those tables of f's faces alone, the others empty, in the room that to
-// has. It is read by calls, which let the rest of the program run: a mapped page that the disk has yet
+// described is a font file of those tables alone of the faces of f, which has size bytes, the others empty,
+// in the room that to has. It is read by calls, which let the rest of the program run: a mapped page that the disk has yet
 // to bring stops its thread, and with it a collection of garbage and so all others.
-func described(f io.ReaderAt, to []byte) []byte {
+func described(f io.ReaderAt, size int, to []byte) []byte {
 	const (
 		faceMost  = 256 // the faces of a file, and the tables of a face, as font has them
 		tableMost = 1 << 20
@@ -200,12 +224,14 @@ func described(f io.ReaderAt, to []byte) []byte {
 		to = to[:min(face+12+16*tables, len(to))]
 		for entry := face + 12; entry < face+12+16*tables; entry += 16 {
 			var now table
-			if slices.Contains(describing, string(binary.BigEndian.AppendUint32(nil, number(entry)))) {
+			if int64(number(entry+8))+int64(number(entry+12)) > int64(size) {
+				now.n = -1 // longer than any file: it is not all there in f either
+			} else if slices.Contains(describing, string(binary.BigEndian.AppendUint32(nil, number(entry)))) {
 				was, ok := table{number(entry + 8), int(min(number(entry+12), tableMost))}, false
 				if now, ok = moved[was]; !ok {
 					now = table{uint32(len(to)), was.n}
 					if at := read(was.at, was.n); len(to)-at < was.n {
-						now.n = -1 // longer than any file: it is not all there in f either
+						now.n = -1
 					}
 					moved[was] = now
 				}

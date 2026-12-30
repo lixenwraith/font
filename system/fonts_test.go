@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/binary"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -18,10 +19,10 @@ import (
 
 // made is a font of a test's: what it says of itself, and the runes it draws, x where none is said
 type made struct {
-	family        string
-	weight, width int // 0 for a regular's
-	italic        bool
-	runes         string
+	family                      string
+	weight, width               int // 0 for a regular's
+	italic, fixed, sans, colors bool
+	runes, empty                string // of the second it has a glyph with nothing in it
 }
 
 func numbers(n any) []byte     { b, _ := binary.Append(nil, binary.BigEndian, n); return b }
@@ -30,10 +31,16 @@ func longs(n ...uint32) []byte { return numbers(n) }
 
 func (m made) file() []byte {
 	const em = 1000
-	runes := slices.Compact(slices.Sorted(slices.Values([]rune(cmp.Or(m.runes, "x")))))
+	glyphs := map[rune]uint32{}
+	for _, r := range m.empty {
+		glyphs[r] = 2
+	}
+	for _, r := range cmp.Or(m.runes, "x") {
+		glyphs[r] = 1
+	}
 	groups := []byte(nil)
-	for _, r := range runes {
-		groups = append(groups, longs(uint32(r), uint32(r), 1)...)
+	for _, r := range slices.Sorted(maps.Keys(glyphs)) {
+		groups = append(groups, longs(uint32(r), uint32(r), glyphs[r])...)
 	}
 	name := utf16.Encode([]rune(m.family))
 	os2 := make([]byte, 78)
@@ -41,20 +48,34 @@ func (m made) file() []byte {
 	if m.italic {
 		os2[63] = 1
 	}
+	if m.sans {
+		os2[32], os2[33] = 2, 11
+	}
+	post := make([]byte, 32)
+	if m.fixed {
+		post[15] = 1
+	}
 	block := slices.Concat(words(1, 0, 0, 0, 0, 3, 0), []byte{1, 1, 1, 1}, words(0, em/2, 0, 0x10000-em/2, 0, 0, em/2, 0))
 	tables := []struct {
 		tag   string
 		bytes []byte
 	}{
 		{"OS/2", os2},
-		{"cmap", slices.Concat(words(0, 1, 3, 10), longs(12), words(12, 0), longs(uint32(16+len(groups)), 0, uint32(len(runes))), groups)},
+		{"cmap", slices.Concat(words(0, 1, 3, 10), longs(12), words(12, 0), longs(uint32(16+len(groups)), 0, uint32(len(glyphs))), groups)},
 		{"glyf", block},
 		{"head", slices.Concat(make([]byte, 18), words(em), make([]byte, 30), words(1, 0))},
-		{"hhea", append(make([]byte, 34), words(2)...)},
-		{"hmtx", words(em, 0, em, 0)},
-		{"loca", longs(0, 0, uint32(len(block)))},
-		{"maxp", append(words(1, 0, 2), make([]byte, 26)...)},
+		{"hhea", append(make([]byte, 34), words(3)...)},
+		{"hmtx", words(em, 0, em, 0, em, 0)},
+		{"loca", longs(0, 0, uint32(len(block)), uint32(len(block)))},
+		{"maxp", append(words(1, 0, 3), make([]byte, 26)...)},
 		{"name", slices.Concat(words(0, 1, 18, 3, 1, 0x409, 1, uint16(2*len(name)), 0), words(name...))},
+		{"post", post},
+	}
+	if m.colors {
+		tables = append(tables, struct {
+			tag   string
+			bytes []byte
+		}{"COLR", words(0)})
 	}
 	file := append(longs(0x10000), words(uint16(len(tables)), 0, 0, 0)...)
 	file = append(file, make([]byte, 16*len(tables))...)
@@ -115,7 +136,7 @@ func at(dir string, face *Face) string {
 	if face == nil {
 		return ""
 	}
-	path, _ := filepath.Rel(dir, face.path)
+	path, _ := filepath.Rel(dir, face.file.path)
 	return filepath.ToSlash(path)
 }
 
@@ -184,7 +205,7 @@ func FuzzWhatIsReadOfAFileSaysWhatItDoes(f *testing.F) {
 	f.Add(one)
 	f.Add(collection(one, made{family: "Two"}.file()))
 	f.Fuzz(func(t *testing.T, file []byte) {
-		of := described(bytes.NewReader(file), nil)
+		of := described(bytes.NewReader(file), len(file), nil)
 		if len(of) > 1<<20 && len(of) > 8*len(file) {
 			t.Fatalf("%d bytes are read of a file of %d", len(of), len(file))
 		}
@@ -200,6 +221,11 @@ func FuzzWhatIsReadOfAFileSaysWhatItDoes(f *testing.F) {
 			if !reflect.DeepEqual(got[i], want[i]) {
 				t.Fatalf("face %d is %+v, want %+v", i, got[i], want[i])
 			}
+		}
+		runes, err := font.Runes(file)
+		some, less := font.Runes(of)
+		if err == nil && less == nil && !reflect.DeepEqual(some, runes[:min(len(runes), 256)]) {
+			t.Fatalf("its faces have %U, want %U", some, runes)
 		}
 	})
 }
