@@ -274,6 +274,21 @@ func TestWhatWouldPassTheCellIsDrawnSmaller(t *testing.T) {
 	})
 }
 
+// A stroke a pixel wide that lies half over each of two shows in both, and one over whole pixels as it is
+func TestAThinStrokeIsNotGray(t *testing.T) {
+	c := cell{100, 100, 88} // 20.48 units a pixel
+	thin := c.draw(open(t, join(outlined("l", []int{0, 2048}, nil, block(522, 0, 543, 1500)), 0), 0), 'l')[50*100:][:100]
+	for x, share := range thin {
+		if in := x == 25 || x == 26; in && (share < 155 || share > 170) || !in && share > 8 {
+			t.Errorf("column %d is %d", x, share)
+		}
+	}
+	broad := c.draw(open(t, join(outlined("l", []int{0, 2048}, nil, block(512, 0, 1024, 1500)), 0), 0), 'l')[50*100:][:100]
+	if !bytes.Equal(broad, slices.Concat(make([]byte, 25), bytes.Repeat([]byte{255}, 25), make([]byte, 50))) {
+		t.Errorf("a stroke over whole pixels is %v", broad)
+	}
+}
+
 func TestLettersStandOnTheLine(t *testing.T) {
 	for _, file := range goFonts {
 		face := open(t, file, 0)

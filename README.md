@@ -50,7 +50,9 @@ drawn := face.Cover(mask, []rune{'字'}, 24, 24, 19)
 - `Runes` says what runes a face has a glyph for, by which one is found among many: it may still be
   an empty one, which `Has` tells once the face is open.
 - `Cover` lays out all the runes of one cell together, a base and its marks. Each byte
-  is a pixel's share, 255 for all of it, rows top first. Letters stand on the line under
+  is a pixel's share, 255 for all of it and 161 for half, rows top first: what a glyph covers
+  in part is lifted by the power of 1/1.5, for an ideograph's thin strokes, which lie over parts
+  of pixels, are gray otherwise beside letters whose strokes fill whole ones. Letters stand on the line under
   the first `baseline` rows, here 19, so a face lines up with another beside it, and
   what would pass the cell is drawn smaller. It is false, and the mask as it was, where
   the face does not draw them all. Any goroutine may call it, several at once, and one
@@ -156,6 +158,8 @@ Names                         27 µs, of ten faces   2.6 µs, of one
 Runes                         0.84 ms, of ten       3.7 µs
 kept beside the bytes         634 KB                212 KB
 ```
+
+The lift of what is covered in part has been in `Cover` since, and is 0.1 to 0.4 µs more.
 
 The 385 fonts of a desktop, 269 MB, are mapped and named in 9 ms: `Names` looks at two pages or
 so of each, which is all the disk need read of a file not yet in memory.

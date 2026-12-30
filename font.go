@@ -6,6 +6,7 @@ import (
 	"errors"
 	"image"
 	"image/draw"
+	"math"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -80,8 +81,8 @@ func Open(file []byte, index int) (face *Face, err error) {
 }
 
 // Cover lays a cell's runes out together, a base and its marks, and writes over whatever
-// mask held how much of each pixel they cover, 0 to 255, a byte a pixel in rows of width,
-// the top one first; a wide rune's width is its two columns. Letters stand on the line
+// mask held how much of each pixel they cover, from 0 to 255 by lifted, a byte a pixel in rows
+// of width, the top one first; a wide rune's width is its two columns. Letters stand on the line
 // under the first baseline rows, and what would pass the cell is drawn smaller. It reports
 // whether the face draws them all, mask left as it was where not, and keeps neither slice.
 func (f *Face) Cover(mask []byte, runes []rune, width, height, baseline int) (drawn bool) {
@@ -92,11 +93,22 @@ func (f *Face) Cover(mask []byte, runes []rune, width, height, baseline int) (dr
 		advance, ok := f.lay(runes)
 		if ok {
 			f.fill(width, height, baseline, advance)
-			copy(mask, f.shares.Pix)
+			for i, share := range f.shares.Pix {
+				mask[i] = lifted[share]
+			}
 		}
 		return ok
 	})
 }
+
+// lifted is what a pixel is given for the share of it that is covered. The thin strokes of an ideograph
+// lie where they fall, over parts of pixels, and are gray beside letters whose strokes fill whole ones.
+var lifted = func() (to [256]byte) {
+	for share := range to {
+		to[share] = byte(math.Round(255 * math.Pow(float64(share)/255, 1/1.5)))
+	}
+	return to
+}()
 
 // Has reports whether Cover draws r by itself, in any cell: not where the face has no glyph for
 // it, or an empty one, or one it cannot draw. It loads the glyph to know, which is half of what
