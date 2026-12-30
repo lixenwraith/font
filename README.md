@@ -67,7 +67,20 @@ drawn := face.Cover(mask, []rune{'字'}, 24, 24, 19)
   and refused where it has none, as is a rune whose glyph is empty and is no space: another
   face may have it. A variable font is drawn in its default style.
 
-A `*font.Face` is what terminal's `glyph.Font` takes in its `Fallback`, with neither
+Package `font/system` opens a file by its path, for a program on Linux, FreeBSD or Windows. The
+root package opens none, and does not link this one:
+
+```go
+face, err := system.OpenFile("/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", 2)
+```
+
+- The file is mapped and not read, where the system maps it. Of Noto Sans CJK's 19 MB a program
+  that drew a thousand ideographs has 6.5 MB in memory, and 23.8 with the file read whole.
+- It is let go as the face is. A file cut short under its face is glyphs refused, and one that a
+  package's update puts in its place is a new one: the face goes on with what it had.
+- A pipe, a device and what is larger than 1 GiB are refused.
+
+A `*font.Face`, or a `*system.Face`, is what terminal's `glyph.Font` takes in its `Fallback`, with neither
 module importing the other:
 
 ```go
