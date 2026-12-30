@@ -22,7 +22,11 @@ func Runes(file []byte) (runes [][][2]rune, err error) {
 		return nil, err
 	}
 	left := 4<<20 + 4*len(file) // to allocate, and a byte for each rune looked at
-	seen := map[*byte][][2]rune{}
+	type table struct {         // where it is, and how long
+		at *byte
+		n  int
+	}
+	seen := map[table][][2]rune{}
 	for ; len(places) > 0; places = places[4:] {
 		at := u32(places, 0)
 		if left -= 1<<10 + min(u16(file, at+4), tablesMost)<<8; left < 0 {
@@ -33,9 +37,9 @@ func Runes(file []byte) (runes [][][2]rune, err error) {
 		var has [][2]rune
 		if len(list) > 0 {
 			var ok bool
-			if has, ok = seen[&list[0]]; !ok {
+			if has, ok = seen[table{&list[0], len(list)}]; !ok {
 				has = ranges(list, &left)
-				seen[&list[0]] = has
+				seen[table{&list[0], len(list)}] = has
 			}
 		}
 		if left < 0 {

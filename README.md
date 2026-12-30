@@ -129,8 +129,8 @@ next `System`. On four cores of 2.1 GHz:
 
 ```
                                         400 fonts   1,000   2,200
-the search                                  15 ms   19 ms   29 ms
-with none of them in the system's cache    140 ms  340 ms  690 ms
+the search                                   8 ms   17 ms   32 ms
+with none of them in the system's cache    155 ms  360 ms  710 ms
 kept in memory                             0.8 MB  1.8 MB  3.9 MB
 the font of one more rune, an ideograph    0.8 µs  1.5 µs  4.2 µs
 ```

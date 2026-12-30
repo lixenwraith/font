@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -139,23 +140,33 @@ func (f *Fonts) look() {
 	})
 }
 
-// faces are those of a file, which buf has room for
+// facesMost is the faces of a file that are looked at, and the tables of a face, as font has them
+const facesMost = 256
+
+// faces are those of a file, each read in the room that buf has
 func faces(path string, buf *[]byte) (all []*installed) {
 	f, size, err := regular(path)
 	if err != nil {
 		return nil
 	}
 	defer f.Close()
-	*buf = described(f, size, *buf)
-	names, _ := font.Names(*buf)
-	runes, _ := font.Runes(*buf)
-	from := &file{path: path}
-	for index, name := range names {
-		i := &installed{Name: name, file: from, index: index}
-		if index < len(runes) {
-			i.runes, i.wide = runes[index], wide(runes[index])
+	from, seen := &file{path: path}, map[[2]uint32][][2]rune{} // the runes by their table's place and length, which faces may share
+	for index, place := range places(f) {
+		one, cmap := described(f, size, place, *buf)
+		names, err := font.Names(one)
+		if *buf = one; err != nil {
+			return nil
 		}
-		for _, family := range name.Family {
+		i := &installed{Name: names[0], file: from, index: index}
+		var ok bool
+		if i.runes, ok = seen[cmap]; !ok {
+			if runes, err := font.Runes(one); err == nil {
+				i.runes = slices.Clip(runes[0])
+			}
+			seen[cmap] = i.runes
+		}
+		i.wide = wide(i.runes)
+		for _, family := range i.Family {
 			last := family[strings.LastIndexByte(family, ' ')+1:]
 			i.icons = i.icons || strings.Contains(family, "Nerd Font") || last == "NF" || last == "NFM" || last == "NFP"
 			i.coarse = i.coarse || strings.HasPrefix(family, "Unifont")
@@ -167,80 +178,63 @@ func faces(path string, buf *[]byte) (all []*installed) {
 	return all
 }
 
+// places are where in a file each of its faces lists its tables
+func places(f io.ReaderAt) (places []uint32) {
+	var list [12 + 4*facesMost]byte
+	n, _ := f.ReadAt(list[:], 0)
+	if n < 12 || string(list[:4]) != "ttcf" {
+		return []uint32{0}
+	}
+	for i := range min(binary.BigEndian.Uint32(list[8:]), facesMost, uint32(n-12)/4) {
+		places = append(places, binary.BigEndian.Uint32(list[12+4*i:]))
+	}
+	return places
+}
+
 // describing are the tables that say what a face is and what it has
 var describing = []string{"OS/2", "cmap", "head", "name", "post"}
 
-// described is a font file of those tables alone of the faces of f, which has size bytes, the others empty,
-// in the room that to has. It is read by calls, which let the rest of the program run: a mapped page that the disk has yet
-// to bring stops its thread, and with it a collection of garbage and so all others.
-func described(f io.ReaderAt, size int, to []byte) []byte {
-	const (
-		faceMost  = 256 // the faces of a file, and the tables of a face, as font has them
-		tableMost = 1 << 20
-		most      = 32 << 20 // of them all
-	)
+// described is a font file of those tables alone of the face at a place in f, which has size bytes, the
+// others empty, in the room that to has; and where in f its table of runes is and how long. It is read by
+// calls, which let the rest of the program run: a mapped page that the disk has yet to bring stops its
+// thread, and with it a collection of garbage and so all others.
+func described(f io.ReaderAt, size int, place uint32, to []byte) (file []byte, cmap [2]uint32) {
+	const tableMost = 1 << 20
 	to = to[:0]
-	read := func(at uint32, n int) (from int) { // up to n bytes to to's end
-		from = len(to)
-		n = max(min(n, most-from), 0)
+	read := func(at uint32, n int) (whole bool) { // n bytes to to's end, or those there are
+		from := len(to)
 		to = slices.Grow(to, n)[:from+n]
 		got, _ := f.ReadAt(to[from:], int64(at))
 		to = to[:from+got]
-		return from
+		return got == n
 	}
-	number := func(at int) uint32 { // 0 past to's end, where put puts none
-		if at+4 > len(to) {
-			return 0
-		}
-		return binary.BigEndian.Uint32(to[at:])
-	}
-	put := func(at, n int) {
-		if at+4 <= len(to) {
-			binary.BigEndian.PutUint32(to[at:], uint32(n))
-		}
-	}
-	faces, list := 1, 0                                  // and how long the list is of where each lies, which a file of one has none of
-	if read(0, 12+4*faceMost); number(0) == 0x74746366 { // "ttcf"
-		faces = int(min(number(8), faceMost))
-		list = 12 + 4*faces
-		put(8, faces)
-	}
-	to = to[:min(list, len(to))]
-	type table struct {
-		at uint32
-		n  int
-	}
-	moved := map[table]table{} // for faces may share one
-	for i := range faces {
-		place := uint32(0)
-		if list > 0 {
-			place = number(12 + 4*i)
-			put(12+4*i, len(to))
-		}
-		face := read(place, 12+16*faceMost)
-		to = append(to, make([]byte, max(face+12-len(to), 0))...) // one that is not there lists none
-		tables := min(int(number(face+4)>>16), (len(to)-face-12)/16, faceMost)
-		put(face+4, tables<<16)
-		to = to[:min(face+12+16*tables, len(to))]
-		for entry := face + 12; entry < face+12+16*tables; entry += 16 {
-			var now table
-			if int64(number(entry+8))+int64(number(entry+12)) > int64(size) {
-				now.n = -1 // longer than any file: it is not all there in f either
-			} else if slices.Contains(describing, string(binary.BigEndian.AppendUint32(nil, number(entry)))) {
-				was, ok := table{number(entry + 8), int(min(number(entry+12), tableMost))}, false
-				if now, ok = moved[was]; !ok {
-					now = table{uint32(len(to)), was.n}
-					if at := read(was.at, was.n); len(to)-at < was.n {
-						now.n = -1
-					}
-					moved[was] = now
-				}
+	read(place, 12+16*facesMost)
+	to = append(to, make([]byte, max(12-len(to), 0))...) // one that is not there lists none
+	tables := min(int(binary.BigEndian.Uint16(to[4:])), (len(to)-12)/16, facesMost)
+	binary.BigEndian.PutUint32(to, 0x00010000) // whatever it says, which may be a list of faces
+	binary.BigEndian.PutUint16(to[4:], uint16(tables))
+	to = to[:12+16*tables]
+	for i := range tables {
+		entry := 12 + 16*i
+		tag, at, n := string(to[entry:][:4]), binary.BigEndian.Uint32(to[entry+8:]), binary.BigEndian.Uint32(to[entry+12:])
+		now, length := uint32(0), uint32(0)
+		switch {
+		case int64(at)+int64(n) > int64(size):
+			now = math.MaxUint32 // past any file's end, as in f, by a length of none too
+			length = min(n, 1) * math.MaxUint32
+		case slices.Contains(describing, tag):
+			now, length = uint32(len(to)), min(n, tableMost)
+			if !read(at, int(length)) {
+				length = math.MaxUint32
 			}
-			put(entry+8, int(now.at))
-			put(entry+12, now.n)
+			if tag == "cmap" {
+				cmap = [2]uint32{at, n}
+			}
 		}
+		binary.BigEndian.PutUint32(to[entry+8:], now)
+		binary.BigEndian.PutUint32(to[entry+12:], length)
 	}
-	return to
+	return to, cmap
 }
 
 // lookedMost is how many names of files and directories are looked at, for a link to the whole of a disk

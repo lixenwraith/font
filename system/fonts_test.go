@@ -201,34 +201,32 @@ func TestALinkToADirectoryIsFollowedOnce(t *testing.T) {
 	}
 }
 
-// What is read of a file says of its faces what all of it does, whatever bytes it is
+// What is read of each face of a file says of it what all of the file does, whatever bytes it is
 func FuzzWhatIsReadOfAFileSaysWhatItDoes(f *testing.F) {
 	one := made{family: "One", weight: 300, width: 3, italic: true, runes: "xyz"}.file()
 	f.Add([]byte(nil))
 	f.Add(one)
 	f.Add(collection(one, made{family: "Two"}.file()))
 	f.Fuzz(func(t *testing.T, file []byte) {
-		of := described(bytes.NewReader(file), len(file), nil)
-		if len(of) > 1<<20 && len(of) > 8*len(file) {
-			t.Fatalf("%d bytes are read of a file of %d", len(of), len(file))
+		from := bytes.NewReader(file)
+		at := places(from)
+		names, unnamed := font.Names(file)
+		runes, unlisted := font.Runes(file)
+		if unnamed == nil && len(at) != min(len(names), facesMost) {
+			t.Fatalf("it has %d faces, want %d", len(at), len(names))
 		}
-		want, err := font.Names(file)
-		got, less := font.Names(of) // which may stop sooner, of a file that asks for much
-		if err != nil || less != nil {
-			return
-		}
-		if want = want[:min(len(want), 256)]; len(got) != len(want) {
-			t.Fatalf("it has %d faces, want %d", len(got), len(want))
-		}
-		for i := range got {
-			if !reflect.DeepEqual(got[i], want[i]) {
-				t.Fatalf("face %d is %+v, want %+v", i, got[i], want[i])
+		for i, place := range at {
+			of, _ := described(from, len(file), place, nil)
+			if len(of) > 1<<13+5*len(file) {
+				t.Fatalf("%d bytes are read for a face in a file of %d", len(of), len(file))
 			}
-		}
-		runes, err := font.Runes(file)
-		some, less := font.Runes(of)
-		if err == nil && less == nil && !reflect.DeepEqual(some, runes[:min(len(runes), 256)]) {
-			t.Fatalf("its faces have %U, want %U", some, runes)
+			// All faces at once may be too many to read
+			if name, err := font.Names(of); unnamed == nil && err == nil && !reflect.DeepEqual(name[0], names[i]) {
+				t.Fatalf("face %d is %+v, want %+v", i, name[0], names[i])
+			}
+			if has, err := font.Runes(of); unlisted == nil && err == nil && !slices.Equal(has[0], runes[i]) {
+				t.Fatalf("face %d has %U, want %U", i, has[0], runes[i])
+			}
 		}
 	})
 }
