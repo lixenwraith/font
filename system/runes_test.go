@@ -3,6 +3,7 @@ package system
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -45,17 +46,11 @@ func TestARunesFontIsTheFirstByTheRule(t *testing.T) {
 		"an empty glyph is no font's":           {alef, but(func(m *made) { m.runes, m.empty = "x", letters(alef, 20) }), made{family: "B", italic: true, runes: string(alef)}, false, true},
 		"the first by its path":                 {alef, made{family: "A", runes: "x"}, a, false, true},
 	} {
-		dir := tree(t, map[string]made{"c/a.ttf": c.a, "c/b.ttf": c.b})
-		want := map[bool]string{true: "c/b.ttf"}[c.ofB]
-		if got := at(dir, Under(dir).Drawing(c.r)); got != want {
-			t.Errorf("%s: %U is drawn by %q, want %q", name, c.r, got, want)
-		}
-		if err := os.Remove(filepath.Join(dir, "c/b.ttf")); err != nil {
-			t.Fatal(err)
-		}
-		want = map[bool]string{true: "c/a.ttf"}[c.ofA]
-		if got := at(dir, Under(dir).Drawing(c.r)); got != want {
-			t.Errorf("%s: %U is drawn by %q alone, want %q", name, c.r, got, want)
+		both, alone := tree(t, map[string]made{"c/a.ttf": c.a, "c/b.ttf": c.b}), tree(t, map[string]made{"c/a.ttf": c.a})
+		for dir, want := range map[string]string{both: map[bool]string{true: "c/b.ttf"}[c.ofB], alone: map[bool]string{true: "c/a.ttf"}[c.ofA]} {
+			if got := at(dir, Under(dir).Drawing(c.r)); got != want {
+				t.Errorf("%s: %U is drawn by %q, want %q; with b there: %v", name, c.r, got, want, dir == both)
+			}
 		}
 	}
 	dir := tree(t, map[string]made{"c/b.ttf": a, "c/a.ttf": a})
@@ -125,8 +120,10 @@ func TestLaterDrawsWhatWasFound(t *testing.T) {
 		t.Error("what is not found is drawn")
 	}
 	<-found
-	if err := os.RemoveAll(filepath.Join(dir, "c")); err != nil {
-		t.Skip(err) // of a file that is mapped
+	if runtime.GOOS != "windows" { // where a mapped file stays
+		if err := os.RemoveAll(filepath.Join(dir, "c")); err != nil {
+			t.Fatal(err)
+		}
 	}
 	want := drawn(fonts.Drawing('a'), 'a')
 	for _, r := range "abcab" {

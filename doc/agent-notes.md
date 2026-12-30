@@ -54,5 +54,7 @@ techniques, a bullet each. Delete a note the code has since made impossible.
   through ahead of its first glyph.
 - Four threads that map and unmap thousands of files wait for each other: 93 ms where one takes 55,
   and 29 by reads.
+- `system`'s tests run under Wine: `GOOS=windows go test -c -o s.exe ./system`, and `wine s.exe` with a
+  `WINEPREFIX` that `wineboot -i` made and `/run/user/<uid>` there, without which Ubuntu's Wine aborts.
 - A locked directory stops no root: the tests are run as another user too, by `go test -c` and `setpriv
   --reuid=65534 --regid=65534 --clear-groups`, in a directory that user may write.

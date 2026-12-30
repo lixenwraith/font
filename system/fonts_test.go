@@ -176,9 +176,12 @@ func TestABrokenFontIsPassedOver(t *testing.T) {
 }
 
 func TestALinkToADirectoryIsFollowedOnce(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a user may make no link there, and Wine follows none that it made")
+	}
 	dir, other := tree(t, nil), tree(t, map[string]made{"far.ttf": {family: "Far"}})
 	if err := os.Symlink(other, filepath.Join(dir, "a/away")); err != nil {
-		t.Skip(err)
+		t.Fatal(err)
 	}
 	if face, err := Under(dir).Named("Far"); at(dir, face) != "a/away/far.ttf" {
 		t.Errorf("a font behind a link is %q, %v", at(dir, face), err)

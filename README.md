@@ -107,7 +107,8 @@ face = fonts.Drawing('字') // nil for a rune that no font there draws
 - A file is mapped and not read, where the system maps it. Of Noto Sans CJK's 19 MB a program that
   drew a thousand ideographs has 6.5 MB in memory, and 23.8 with the file read whole. It is let go
   as its face is. One cut short under its face is glyphs refused, and one that a package's update
-  puts in its place is a new one: the face goes on with what it had.
+  puts in its place is a new one: the face goes on with what it had. Windows lets no file be
+  deleted or replaced while a face reads it.
 - What is broken, no font, no regular file or larger than 1 GiB is passed over, as is a directory that
   cannot be read. Links are followed, to each directory once.
 
@@ -159,7 +160,7 @@ Runes                         0.84 ms, of ten       3.7 µs
 kept beside the bytes         634 KB                212 KB
 ```
 
-The lift of what is covered in part has been in `Cover` since, and is 0.1 to 0.4 µs more.
+`Cover` here is without its lift of what is covered in part, which takes 0.1 to 0.4 µs.
 
 The 385 fonts of a desktop, 269 MB, are mapped and named in 9 ms: `Names` looks at two pages or
 so of each, which is all the disk need read of a file not yet in memory.

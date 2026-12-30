@@ -18,6 +18,9 @@ import (
 // put writes a file under a directory of the test's, and those it lies in
 func put(t testing.TB, dir, name string, file []byte) (path string) {
 	t.Helper()
+	if runtime.GOOS == "windows" { // which deletes no file that a face of the test's has mapped
+		t.Cleanup(runtime.GC)
+	}
 	path = filepath.Join(dir, name)
 	if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, file, 0o600)); err != nil {
 		t.Fatal(err)
