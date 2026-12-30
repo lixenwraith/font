@@ -22,13 +22,17 @@ runes drawn with it. [doc/todo.md](doc/todo.md) says what is owed.
 - sfnt sees a file through `reader.go` alone, which bounds what it does: a new call of
   sfnt's is made within `left`, and a new version of x/image is held to the count there.
 - Bytes come in and bytes go out: the caller reads the file and owns the mask, and
-  the module opens no file, reaches no device and knows no terminal.
+  the root package opens no file, reaches no device and knows no terminal, so a page
+  or a phone may use it. `go list -f '{{.Imports}}' .` names neither `os` nor `syscall`.
+- What looks at a system is `system/`'s: it opens files to read them alone, writes
+  none, runs no program and asks no library. The root package does not import it.
 - `Face` is lixenwraith/terminal's `glyph.Face`, which neither module imports from
   the other: a change to `Cover` is made in both, at the same time.
 
 ## Gates
 
-`go build ./...`, `go vet ./...`, `gofmt -l` on changed files and `go test ./...`.
+`go build ./...`, `go vet ./...`, `gofmt -l` on changed files, `go test ./...`, and
+`go vet ./...` with `GOOS=freebsd`, `GOOS=windows` and `GOOS=js GOARCH=wasm`.
 The repository has no CI: the gates are the only check. A change to what reads a file
-runs the fuzz target a minute: `go test -run '^$' -fuzz Fuzz -fuzztime=1m
--fuzzminimizetime=1x`.
+runs the fuzz target of its package a minute: `go test -run '^$' -fuzz Fuzz -fuzztime=1m
+-fuzzminimizetime=1x`, or that with `./system` behind it.

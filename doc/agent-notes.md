@@ -43,3 +43,18 @@ techniques, a bullet each. Delete a note the code has since made impossible.
   it does over 1,100 pairs of seven Noto fonts. Where none is, HarfBuzz leaves it past the letter.
 - The fuzzer minimizes a find of 150 KB for a minute, all of its workers idle:
   `-fuzzminimizetime=1x`.
+- A file whose list of runes has none that it draws takes `Open` 30 ms, which looks at all of Unicode for
+  one: a seed of the fuzz target altered byte by byte is one that draws its first letter.
+
+## Font files of a system
+
+- A page of a mapped file that the disk has yet to bring stops the thread that touches it, and a
+  collection of garbage, with every goroutine, waits for that: 188 ms once, over 1,800 cold files, where
+  reads by calls held no goroutine for 4. So `system` searches by `ReadAt`, and `Later` reads a file
+  through ahead of its first glyph.
+- Four threads that map and unmap thousands of files wait for each other: 93 ms where one takes 55,
+  and 29 by reads.
+- `system`'s tests run under Wine: `GOOS=windows go test -c -o s.exe ./system`, and `wine s.exe` with a
+  `WINEPREFIX` that `wineboot -i` made and `/run/user/<uid>` there, without which Ubuntu's Wine aborts.
+- A locked directory stops no root: the tests are run as another user too, by `go test -c` and `setpriv
+  --reuid=65534 --regid=65534 --clear-groups`, in a directory that user may write.

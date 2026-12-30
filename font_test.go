@@ -274,6 +274,21 @@ func TestWhatWouldPassTheCellIsDrawnSmaller(t *testing.T) {
 	})
 }
 
+// A stroke a pixel wide that lies half over each of two shows in both, and one over whole pixels as it is
+func TestAThinStrokeIsNotGray(t *testing.T) {
+	c := cell{100, 100, 88} // 20.48 units a pixel
+	thin := c.draw(open(t, join(outlined("l", []int{0, 2048}, nil, block(522, 0, 543, 1500)), 0), 0), 'l')[50*100:][:100]
+	for x, share := range thin {
+		if in := x == 25 || x == 26; in && (share < 155 || share > 170) || !in && share > 8 {
+			t.Errorf("column %d is %d", x, share)
+		}
+	}
+	broad := c.draw(open(t, join(outlined("l", []int{0, 2048}, nil, block(512, 0, 1024, 1500)), 0), 0), 'l')[50*100:][:100]
+	if !bytes.Equal(broad, slices.Concat(make([]byte, 25), bytes.Repeat([]byte{255}, 25), make([]byte, 50))) {
+		t.Errorf("a stroke over whole pixels is %v", broad)
+	}
+}
+
 func TestLettersStandOnTheLine(t *testing.T) {
 	for _, file := range goFonts {
 		face := open(t, file, 0)
@@ -600,6 +615,21 @@ func bounded(t testing.TB, file []byte, index int, runes []rune, c cell) (face *
 		t.Errorf("Names allocates %d bytes over a file of %d", got, len(file))
 	}
 	from = allocated()
+	has, unlisted := Runes(file)
+	if got := allocated() - from; got > 4<<20+uint64(4*len(file)) {
+		t.Errorf("Runes allocates %d bytes over a file of %d", got, len(file))
+	}
+	if unnamed == nil && unlisted == nil && len(has) != len(names) || unnamed != errMost && unlisted != errMost && (unnamed == nil) != (unlisted == nil) {
+		t.Errorf("Runes has %d faces, %v, and Names %d, %v", len(has), unlisted, len(names), unnamed)
+	}
+	for i, runes := range has {
+		for j, r := range runes {
+			if r[0] > r[1] || j > 0 && r[0] <= runes[j-1][1]+1 {
+				t.Fatalf("face %d has %U behind %U", i, r, runes[max(j-1, 0)])
+			}
+		}
+	}
+	from = allocated()
 	face, err := Open(file, index)
 	switch none := err != nil && strings.Contains(err.Error(), "no face"); {
 	case unnamed == errMost: // of names that Open does not read
@@ -707,6 +737,7 @@ func FuzzAnyBytesAreAFaceOrAnError(f *testing.F) {
 		join(lettered(map[string][]byte{"GPOS": standing(markToBase, 3, 2, [2]int{300, 1200}, [2]int{800, 1500}),
 			"name": called(record{1, 0, 0, 1, "Caf\x8e"}, record{3, 1, english, 16, "Café"}, record{3, 1, japanese, 17, "細"})}), 0)}
 	add(collection(small...))
+	add(join(lettered(map[string][]byte{"cmap": lists(map[[2]int][]byte{{3, 1}: segments([4]int{'A', 'H', 1 - 'H', 0}, [4]int{'x', 'x', 0, 4})})}), 0))
 	for _, file := range small {
 		add(file)
 		for i := range u16(file, 4) { // a parser's panic is found at the first bytes of a table
@@ -817,15 +848,17 @@ func BenchmarkOpen(b *testing.B) {
 }
 
 // Ten faces in the first file, and one in the other
-func BenchmarkNames(b *testing.B) {
+func BenchmarkNamesAndRunes(b *testing.B) {
 	for _, k := range kinds {
-		b.Run(k.kind, func(b *testing.B) {
-			ofSystem(b, k.name, 0)
-			file := system(k.name)
-			b.ReportAllocs()
-			for b.Loop() {
-				Names(file)
-			}
-		})
+		for name, call := range map[string]func(file []byte){"Names": func(file []byte) { Names(file) }, "Runes": func(file []byte) { Runes(file) }} {
+			b.Run(k.kind+"/"+name, func(b *testing.B) {
+				ofSystem(b, k.name, 0)
+				file := system(k.name)
+				b.ReportAllocs()
+				for b.Loop() {
+					call(file)
+				}
+			})
+		}
 	}
 }
